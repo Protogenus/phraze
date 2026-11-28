@@ -100,7 +100,7 @@ void runPluginRenderTests()
     preset.mode = Phraze::Mode::Chop;
     preset.sample = "samples/test-C3.wav";
     preset.rootNote = 60;
-    preset.key = 7; // G — so the keyswitch test below has something to change
+    preset.key = 7; // G
     preset.voiceDb = 0.0f;
     preset.dryDb = -60.0f;    // dry path off
     preset.reverbDb = -60.0f; // reverb return off (no tail to wait for)
@@ -121,11 +121,14 @@ void runPluginRenderTests()
         tailRms = processOneBlock (proc, {});
     CHECK (tailRms < 1e-4);
 
-    // 4. A keyswitch note (C0, MIDI 12) makes no sound and sets
-    // the Key to C.
-    CHECK_NEAR (processOneBlock (proc, noteOn (12)), 0.0, 1e-9);
-    CHECK (proc.getCurrentKey() == 0);
+    // 4. MIDI 12 (C0) is a vocal note now, not a keyswitch: it
+    // sounds, and it does not change the Key (the Key is set via
+    // the dropdown / "key" parameter only).
+    CHECK (processOneBlock (proc, noteOn (12)) > 0.01);
+    CHECK (proc.getCurrentKey() == 7);
     processOneBlock (proc, noteOff (12));
+    for (int i = 0; i < 30; ++i)
+        processOneBlock (proc, {});
 
     // 5. An octave up (MIDI 72) also sounds — varispeed works at
     // another pitch, not just the root.
@@ -134,13 +137,20 @@ void runPluginRenderTests()
     for (int i = 0; i < 30; ++i)
         processOneBlock (proc, {});
 
-    // 6. MIDI scale filter: with Scale Lock on Major and Key C
-    // (set by the keyswitch test above), an out-of-scale MIDI
-    // note (C#, MIDI 61) makes no sound, while an in-scale note
-    // (D, MIDI 62) sounds. In Chromatic mode the out-of-scale
-    // note sounds again (Chromatic filters nothing). The scale
-    // is set through the public APVTS parameter (setChoiceParameter
-    // is private to the processor).
+    // 6. MIDI scale filter: with Scale Lock on Major and Key C,
+    // an out-of-scale MIDI note (C#, MIDI 61) makes no sound,
+    // while an in-scale note (D, MIDI 62) sounds. In Chromatic
+    // mode the out-of-scale note sounds again (Chromatic filters
+    // nothing). The Key and scale are set through the public APVTS
+    // parameters (setChoiceParameter is private to the processor).
+    auto setKey = [&proc] (int key)
+    {
+        auto* param = proc.apvts.getParameter ("key");
+        CHECK (param != nullptr);
+        if (param != nullptr)
+            param->setValueNotifyingHost (
+                param->getNormalisableRange().convertTo0to1 ((float) key));
+    };
     auto setScale = [&proc] (int index)
     {
         auto* param = proc.apvts.getParameter ("scale");
@@ -149,6 +159,8 @@ void runPluginRenderTests()
             param->setValueNotifyingHost (
                 param->getNormalisableRange().convertTo0to1 ((float) index));
     };
+    setKey (0); // C
+    CHECK (proc.getCurrentKey() == 0);
     setScale (1); // Major
     CHECK (proc.getCurrentScale() == ScaleLock::Scale::Major);
     CHECK (proc.getCurrentKey() == 0); // C
@@ -163,6 +175,55 @@ void runPluginRenderTests()
     processOneBlock (proc, noteOff (61));
     for (int i = 0; i < 30; ++i)
         processOneBlock (proc, {});
+
+    // 7. Trim-view preview: startPreview plays the selection
+    // through the plugin output with no note held, and
+    // stopPreview silences it. (Regression test: the TrimView
+    // Preview button was reported to do nothing.)
+    {
+        juce::AudioBuffer<float> sine (2, 44100);
+        for (int i = 0; i < 44100; ++i)
+        {
+            const float s = 0.5f * std::sin (2.0f * juce::MathConstants<float>::pi
+                                             * 440.0f * (float) i / 44100.0f);
+            sine.setSample (0, i, s);
+            sine.setSample (1, i, s);
+        }
+        proc.startPreview (sine, 44100.0, 0.0, 1.0, 60);
+        double previewRms = 0.0;
+        for (int i = 0; i < 10; ++i)
+            previewRms = juce::jmax (previewRms, processOneBlock (proc, {}));
+        CHECK (previewRms > 0.01);
+        proc.stopPreview();
+        double afterRms = 0.0;
+        for (int i = 0; i < 10; ++i)
+            afterRms = juce::jmax (afterRms, processOneBlock (proc, {}));
+        CHECK (afterRms < 1e-4);
+    }
+
+    // 8. Chord mode is a triad only. Playing C (60) in Chord mode
+    // (Chromatic scale, so a major triad) lights up 60, 64 and 67
+    // — and NOT 71, the major 7th. The 7th was dropped because it
+    // made chords sound out of tune (11 semitones sits a semitone
+    // below the octave, so its harmonics beat against the root).
+    {
+        auto* modeParam = proc.apvts.getParameter ("mode");
+        CHECK (modeParam != nullptr);
+        if (modeParam != nullptr)
+            modeParam->setValueNotifyingHost (
+                modeParam->getNormalisableRange().convertTo0to1 (1.0f)); // Chord
+        setScale (0); // Chromatic
+        processOneBlock (proc, noteOn (60));
+        const auto notes = proc.getActiveNotesSnapshot();
+        CHECK (notes.count (60) > 0);
+        CHECK (notes.count (64) > 0); // major 3rd
+        CHECK (notes.count (67) > 0); // 5th
+        CHECK (notes.count (71) == 0); // no major 7th
+        CHECK (notes.size() == 3);
+        processOneBlock (proc, noteOff (60));
+        for (int i = 0; i < 30; ++i)
+            processOneBlock (proc, {});
+    }
 
     // Restore the machine's settings and clean up.
     if (props != nullptr)

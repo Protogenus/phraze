@@ -88,18 +88,21 @@ Right — Utility Icon Buttons (3 square dark buttons):
 
 **Replaces the KEYSWITCH & SCALE zone map (user decision,
 2026-11-28).** The user did not like the zone-map mini keyboard
-and asked for a waveform display instead. The Root Key and Scale
-Lock dropdowns are kept — they are functional controls — in a
-slim strip above the waveform.
+and asked for a waveform display instead. The Scale Lock and Key
+dropdowns are kept — they are functional controls — in a slim
+strip above the waveform.
 
 - Panel Header: WAVEFORM.
 - Top Controls Row (2 dropdowns, slim strip):
-  - Left: Label Key above dropdown showing just the note name,
+  - Left: Label Scale Lock above dropdown showing
+    Chromatic (▼).
+  - Right: Label Key above dropdown showing just the note name,
     e.g. C (▼). (The old "C0 - B0" text read like a range and hid
     what the Key is; it now shows the note name only, so the two
-    dropdowns read as one thing, e.g. "G" + "Major" = G Major.)
-  - Right: Label Scale Lock above dropdown showing
-    Chromatic (▼).
+    dropdowns read as one thing, e.g. "Major" + "G" = G Major.)
+  - When Scale Lock is Chromatic the Key dropdown is greyed out
+    (disabled), because the Key has no audible effect in
+    Chromatic mode. It is enabled for Major and Minor.
 - Waveform Display (below the strip, fills the rest of the
   panel):
   - Shows the active (trimmed) sample's waveform, drawn in the
@@ -115,11 +118,10 @@ slim strip above the waveform.
   - The active sample IS the trimmed region (SPEC.md §5.1.1:
     only the trimmed region is stored), so the whole waveform
     shown is the part that plays.
-- The keyboard split is unchanged (SPEC.md §5.3): C0–B0
-  keyswitches set the Key, C1 and above are vocal slices, and
-  the scale lock (Major / Minor) filters the GUI keyboard and
-  MIDI input. The bottom keyboard still shows the zones
-  (keyswitch octave tinted blue, out-of-scale keys greyed).
+- The keyboard has no keyswitch zone (removed 2026-11-28): every
+  key from C0 up is a vocal slice, and the scale lock (Major /
+  Minor) filters the GUI keyboard and MIDI input. The Key is set
+  via the dropdown only. Out-of-scale keys are greyed.
 
 ### C. TRANSPOSE & FORMANT (Top-Right Panel)
 
@@ -224,13 +226,11 @@ buttons, and effects power toggle.
 
 Exact text strings to include: PHRAZE, VOCAL INSTRUMENT, Default
 Preset, VOCAL LIBRARY, Drag & Drop Vocal Files, or, Browse...,
-KEYSWITCH & SCALE, Root Key (Keyswitch), C0 - B0, Scale Lock,
-Chromatic, Keyswitch, Vocal Slices, Scale Locked, C0, C1, C2, C3,
-TRANSPOSE, 0 st, FORMANT, 0.00, VOICE CONTROLS, Pitch, Glide,
-50 ms, Attack, 2 ms, Release, 120 ms, MIX, Dry, -∞ dB, Voice,
-0.0 dB, Reverb, 0.0 dB, EFFECTS, Hall, Mix, 50 %, Size, 60 %,
-Delay, 1/4 Dotted, 25 %, Feedback, Ready, MIDI Learn,
-Voices: 16.
+WAVEFORM, Scale Lock, Chromatic, Key, C, TRANSPOSE, 0 st, FORMANT,
+0.00, VOICE CONTROLS, Pitch, Glide, 50 ms, Attack, 2 ms, Release,
+120 ms, MIX, Dry, -∞ dB, Voice, 0.0 dB, Reverb, 0.0 dB, EFFECTS,
+Hall, Mix, 50 %, Size, 60 %, Delay, 1/4 Dotted, 25 %, Feedback,
+Ready, MIDI Learn, Voices: 16.
 
 File-list row filenames: none are shipped. The mockup's example
 filenames are OCR/mockup info — ignore them completely, never add
@@ -241,3 +241,21 @@ Knob rules (SPEC.md §8.8): every knob has exactly ONE indicator
 notch — a single line on the knob face. The mockup render shows
 multiple notches on some knobs; those are artefacts. Do not
 reproduce them.
+
+## 7. Trim Sample Dialog (SPEC.md §5.1.1)
+
+Shown when an imported file is longer than 2 s. Compact dialog
+(760×480): title with filename, a Mode row (Chop / Chord / Note
+radio buttons), Play and Stop buttons, the waveform with
+start/end handles, an info line, and Use this chop / Cancel.
+
+- Switching mode sets the selection to the new mode's max length
+  (Chop 2 s, Chord 4 s, Note 10 s; minimum 0.1 s), anchored at
+  the current start and clamped to the file — so the handles
+  visibly move.
+- Play starts the current selection from its start (through the
+  preview player); Stop silences it.
+- Clicking and holding inside the selection (away from the
+  handles) and dragging moves the whole selection window to a new
+  spot in the sample, same length, clamped inside the file.
+  Dragging a handle still resizes that end.

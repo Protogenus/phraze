@@ -24,7 +24,8 @@ struct VoiceSettings
 // PhrazeSound — one imported sample, shared by every voice.
 // The buffer is the trimmed region only (SPEC.md §5.1.1); the
 // original long file is never stored. Applies to the vocal zone
-// only (MIDI 24-95); keyswitch notes never reach the synth.
+// (MIDI 12-95). The Key is set via the dropdown only; there is
+// no keyswitch zone.
 class PhrazeSound : public juce::SynthesiserSound
 {
 public:
@@ -47,7 +48,7 @@ public:
 
     bool appliesToNote (int midiNoteNumber) override
     {
-        return midiNoteNumber >= 24 && midiNoteNumber <= 95;
+        return midiNoteNumber >= 12 && midiNoteNumber <= 95;
     }
 
     bool appliesToChannel (int /*midiChannel*/) override { return true; }

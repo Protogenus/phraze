@@ -7,15 +7,14 @@
 //
 // SPEC.md §8.7: 40 white keys and 30 black keys, measured from the
 // mockup (about 6 octaves, artist-drawn — reproduce the count and
-// proportions exactly). C0 is at the left edge, matching the zone
-// map. White keys are lavender (#ad9acf), black keys near-black.
+// proportions exactly). C0 is at the left edge.
 //
 // Behaviour (SPEC.md §5.3):
-//  - C0-B0 (MIDI 12-23) are keyswitch root notes: they set the Key
-//    and make no sound. Marked blue; the current root is bright.
-//  - C1 and up are vocal slices. Scale lock greys out out-of-scale
-//    keys when Scale Lock is Major/Minor; all keys live when
-//    Chromatic. Out-of-scale keys do not trigger from the GUI.
+//  - All keys (C0 and up) are vocal slices. Scale lock greys out
+//    out-of-scale keys when Scale Lock is Major/Minor; all keys
+//    live when Chromatic. Out-of-scale keys do not trigger from
+//    the GUI. (The old blue keyswitch octave C0-B0 was removed:
+//    the Key is set via the dropdown only.)
 //  - Keys light up purple when triggered (played from the GUI, a
 //    MIDI keyboard, or the FL piano roll).
 class PhrazeKeyboard : public juce::Component
@@ -36,8 +35,7 @@ public:
     // purple illumination.
     void setActiveNotes (const std::set<int>& notes);
 
-    // Key (0-11) and Scale Lock, for the scale greying and the
-    // keyswitch root highlight.
+    // Key (0-11) and Scale Lock, for the scale greying.
     void setKeyAndScale (int key, ScaleLock::Scale scale);
 
     void paint (juce::Graphics& g) override;

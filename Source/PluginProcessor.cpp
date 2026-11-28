@@ -317,8 +317,8 @@ void PhrazeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         }
     }
 
-    // Split the MIDI: keyswitches set the Key, vocal-zone notes go
-    // to the synths (with chord tones in Chord mode). GUI-keyboard
+    // Split the MIDI: vocal-zone notes (12-95) go to the synths
+    // (with chord tones in Chord mode), scale-locked. GUI-keyboard
     // MIDI is merged in first.
     {
         const juce::ScopedLock lock (guiMidiLock);
@@ -485,18 +485,6 @@ double PhrazeAudioProcessor::getDelaySeconds() const
 //======================================================================
 // MIDI routing
 
-void PhrazeAudioProcessor::setKeyFromKeyswitch (int key)
-{
-    if (key == currentKey.load())
-        return;
-
-    currentKey.store (key);
-    // Flag it so the editor's timer pushes the Key to the "key"
-    // parameter (and the dropdown follows). The audio thread never
-    // touches the parameter directly.
-    keyChangedByKeyswitch.store (true);
-}
-
 void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiBuffer& synthMidi)
 {
     const auto mode = static_cast<Phraze::Mode> (voiceSettings.mode.load());
@@ -520,7 +508,7 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
             if (message.isNoteOn())
             {
                 const int note = message.getNoteNumber();
-                if (note >= 24 && note <= 95
+                if (note >= 12 && note <= 95
                     && ScaleLock::isNoteInScale (note, currentKey.load(), getCurrentScale()))
                 {
                     hasVocalNoteOn = true;
@@ -557,13 +545,7 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
             const int note = message.getNoteNumber();
             const int channel = message.getChannel();
 
-            if (note >= 12 && note <= 23)
-            {
-                // Keyswitch: sets the Key, makes no sound. This is
-                // the one exception to "MIDI plays all notes".
-                setKeyFromKeyswitch (note % 12);
-            }
-            else if (note >= 24 && note <= 95)
+            if (note >= 12 && note <= 95)
             {
                 // Scale lock: MIDI notes follow the same rule as the
                 // GUI keyboard. In Chromatic mode every note is in
@@ -603,7 +585,7 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
         else if (message.isNoteOff())
         {
             const int note = message.getNoteNumber();
-            if (note >= 24 && note <= 95)
+            if (note >= 12 && note <= 95)
             {
                 const uint64_t bit = 1ULL << (note % 64);
                 if (note < 64) activeNotesLow.fetch_and (~bit);
@@ -651,17 +633,23 @@ std::vector<int> PhrazeAudioProcessor::chordTonesFor (int midiNote) const
         || ScaleLock::scaleDegree (midiNote, key, scale) < 0)
     {
         // Chromatic, or a note outside the scale: a major triad
-        // plus a major 7th (the working default — the exact chord
-        // voicings are to be confirmed against the user's presets,
-        // SPEC.md §6).
-        intervals = { 4, 7, 11 };
+        // (the working default — the exact chord voicings are to
+        // be confirmed against the user's presets, SPEC.md §6).
+        // Triad only: the 7th was dropped because it made chords
+        // sound out of tune. A 7th stacks a fourth copy of the
+        // vocal a major 7th (11 semitones) above the root — one
+        // semitone below the octave — and its harmonics beat
+        // against the root's harmonics, which reads as
+        // out-of-tune on a vocal chop. A plain triad stays clean.
+        intervals = { 4, 7 };
     }
     else
     {
+        // Diatonic triad: 3rd and 5th by scale degree. The 7th
+        // is left out for the same reason as above.
         intervals = {
             ScaleLock::semitonesToDegreeAbove (midiNote, key, scale, 2), // 3rd
-            ScaleLock::semitonesToDegreeAbove (midiNote, key, scale, 4), // 5th
-            ScaleLock::semitonesToDegreeAbove (midiNote, key, scale, 6)  // 7th
+            ScaleLock::semitonesToDegreeAbove (midiNote, key, scale, 4)  // 5th
         };
     }
 
@@ -669,7 +657,7 @@ std::vector<int> PhrazeAudioProcessor::chordTonesFor (int midiNote) const
     for (int interval : intervals)
     {
         const int tone = midiNote + interval;
-        if (tone >= 24 && tone <= 95 && tone != midiNote)
+        if (tone >= 12 && tone <= 95 && tone != midiNote)
             tones.push_back (tone);
     }
     return tones;
@@ -1097,9 +1085,9 @@ void PhrazeAudioProcessor::injectMidi (const juce::MidiMessage& message)
 
 void PhrazeAudioProcessor::startPreview (const juce::AudioBuffer<float>& buffer,
                                          double sampleRate, double startSec,
-                                         double endSec, int rootNote)
+                                         double endSec, int rootNote, Phraze::Mode mode)
 {
-    preview.start (buffer, sampleRate, startSec, endSec, rootNote);
+    preview.start (buffer, sampleRate, startSec, endSec, rootNote, mode);
 }
 
 void PhrazeAudioProcessor::stopPreview()
@@ -1124,9 +1112,10 @@ void PhrazeAudioProcessor::PreviewPlayer::setSampleRate (double newRate)
 
 void PhrazeAudioProcessor::PreviewPlayer::start (const juce::AudioBuffer<float>& buffer,
                                                  double sampleRate, double startSec,
-                                                 double endSec, int rootNote)
+                                                 double endSec, int rootNote, Phraze::Mode mode)
 {
     stop();
+    settings.mode = (int) mode; // the voice's time cap follows the TrimView mode
     auto shared = std::make_shared<const juce::AudioBuffer<float>> (buffer);
     sound = std::make_unique<PhrazeSound> (shared, sampleRate, rootNote, startSec, endSec);
     settings.rootNote = rootNote;

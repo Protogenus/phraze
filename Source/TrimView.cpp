@@ -44,12 +44,12 @@ TrimView::TrimView (PhrazeAudioProcessor& proc,
 
     titleLabel.setText (juce::String::fromUTF8 ("Trim Sample — ") + sourceFile.getFileName(),
                         juce::dontSendNotification);
-    titleLabel.setFont (juce::Font (juce::FontOptions (18.0f, juce::Font::bold)));
+    titleLabel.setFont (juce::Font (juce::FontOptions (16.0f, juce::Font::bold)));
     titleLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textLight);
     addAndMakeVisible (titleLabel);
 
     modeLabel.setText ("Mode:", juce::dontSendNotification);
-    modeLabel.setFont (juce::Font (juce::FontOptions (14.0f)));
+    modeLabel.setFont (juce::Font (juce::FontOptions (13.0f)));
     modeLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textMuted);
     addAndMakeVisible (modeLabel);
 
@@ -65,43 +65,40 @@ TrimView::TrimView (PhrazeAudioProcessor& proc,
     setupModeButton (noteButton, Phraze::Mode::Note);
     chopButton.setToggleState (true, juce::dontSendNotification);
 
-    previewButton.setClickingTogglesState (true);
-    previewButton.onClick = [this]
-    {
-        previewing = previewButton.getToggleState();
-        if (previewing)
-        {
-            processor.startPreview (loadResult.buffer, loadResult.sourceSampleRate,
-                                    startSec, endSec, loadResult.rootNote);
-        }
-        else
-        {
-            processor.stopPreview();
-        }
-    };
-    addAndMakeVisible (previewButton);
+    // Play starts the current selection from its start; Stop
+    // silences it. (The old Preview toggle was reported to do
+    // nothing: the preview voice used the Chop envelope, which
+    // in the build the user tested decayed to silence in ~150 ms,
+    // so the preview was an inaudible blip. The Chop envelope
+    // now sustains, and the preview voice's mode follows the
+    // TrimView mode so a Chord/Note selection plays in full.)
+    playButton.onClick = [this] { startPlayback(); };
+    addAndMakeVisible (playButton);
+
+    stopButton.onClick = [this] { stopPlayback(); };
+    addAndMakeVisible (stopButton);
 
     useButton.onClick = [this]
     {
-        processor.stopPreview();
+        stopPlayback();
         if (onDone) onDone (true, startSec, endSec, currentMode);
     };
     addAndMakeVisible (useButton);
 
     cancelButton.onClick = [this]
     {
-        processor.stopPreview();
+        stopPlayback();
         if (onDone) onDone (false, 0.0, 0.0, currentMode);
     };
     addAndMakeVisible (cancelButton);
 
-    infoLabel.setFont (juce::Font (juce::FontOptions (14.0f)));
+    infoLabel.setFont (juce::Font (juce::FontOptions (13.0f)));
     infoLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textLight);
     addAndMakeVisible (infoLabel);
     updateInfoLabel();
 
     addAndMakeVisible (waveform);
-    setSize (900, 560);
+    setSize (760, 480);
 }
 
 TrimView::~TrimView()
@@ -112,11 +109,18 @@ TrimView::~TrimView()
 void TrimView::setMode (Phraze::Mode mode)
 {
     currentMode = mode;
-    // Switching mode shrinks an over-wide selection from the end.
+    // Switching mode sets the selection to the new mode's max
+    // length, anchored at the current start and clamped to the
+    // file — so the handles visibly move. The old code only
+    // clamped (shrank) an over-wide selection, so switching from
+    // Chop (2 s) to Chord (4 s) or Note (10 s) left the handles
+    // exactly where they were and the buttons looked dead.
+    endSec = startSec + Phraze::modeMaxSeconds (currentMode);
     SampleImporter::clampSelection (fileLengthSec, currentMode, startSec, endSec);
     updateInfoLabel();
     waveform.repaint();
-    restartPreviewIfPlaying();
+    if (playing)
+        startPlayback(); // restart from the new selection
 }
 
 void TrimView::updateInfoLabel()
@@ -129,13 +133,18 @@ void TrimView::updateInfoLabel()
                        juce::dontSendNotification);
 }
 
-void TrimView::restartPreviewIfPlaying()
+void TrimView::startPlayback()
 {
-    if (previewing)
-    {
-        processor.startPreview (loadResult.buffer, loadResult.sourceSampleRate,
-                                startSec, endSec, loadResult.rootNote);
-    }
+    // Always (re)start from the selection start.
+    playing = true;
+    processor.startPreview (loadResult.buffer, loadResult.sourceSampleRate,
+                            startSec, endSec, loadResult.rootNote, currentMode);
+}
+
+void TrimView::stopPlayback()
+{
+    playing = false;
+    processor.stopPreview();
 }
 
 double TrimView::xToSeconds (int x) const
@@ -161,23 +170,24 @@ void TrimView::paint (juce::Graphics& g)
 
 void TrimView::resized()
 {
-    auto bounds = getLocalBounds().reduced (20);
-    titleLabel.setBounds (bounds.removeFromTop (30));
-    auto modeRow = bounds.removeFromTop (40);
-    modeLabel.setBounds (modeRow.removeFromLeft (50));
-    chopButton.setBounds (modeRow.removeFromLeft (90).reduced (2));
-    chordButton.setBounds (modeRow.removeFromLeft (90).reduced (2));
-    noteButton.setBounds (modeRow.removeFromLeft (90).reduced (2));
-    modeRow.removeFromLeft (20);
-    previewButton.setBounds (modeRow.removeFromLeft (110).reduced (2));
-    bounds.removeFromTop (10);
-    waveform.setBounds (bounds.removeFromTop (340));
-    bounds.removeFromTop (10);
-    infoLabel.setBounds (bounds.removeFromTop (24));
-    bounds.removeFromTop (10);
-    auto buttonRow = bounds.removeFromTop (36);
-    cancelButton.setBounds (buttonRow.removeFromRight (120).reduced (2));
-    useButton.setBounds (buttonRow.removeFromRight (160).reduced (2));
+    auto bounds = getLocalBounds().reduced (16);
+    titleLabel.setBounds (bounds.removeFromTop (26));
+    auto modeRow = bounds.removeFromTop (32);
+    modeLabel.setBounds (modeRow.removeFromLeft (44));
+    chopButton.setBounds (modeRow.removeFromLeft (76).reduced (2));
+    chordButton.setBounds (modeRow.removeFromLeft (76).reduced (2));
+    noteButton.setBounds (modeRow.removeFromLeft (76).reduced (2));
+    modeRow.removeFromLeft (12);
+    playButton.setBounds (modeRow.removeFromLeft (64).reduced (2));
+    stopButton.setBounds (modeRow.removeFromLeft (64).reduced (2));
+    bounds.removeFromTop (8);
+    waveform.setBounds (bounds.removeFromTop (290));
+    bounds.removeFromTop (8);
+    infoLabel.setBounds (bounds.removeFromTop (22));
+    bounds.removeFromTop (8);
+    auto buttonRow = bounds.removeFromTop (30);
+    cancelButton.setBounds (buttonRow.removeFromRight (90).reduced (2));
+    useButton.setBounds (buttonRow.removeFromRight (130).reduced (2));
 }
 
 //======================================================================
@@ -241,6 +251,13 @@ void TrimView::WaveformDisplay::mouseDown (const juce::MouseEvent& e)
 
     if (std::abs (e.x - startX) <= 8)       draggingHandle = -1;
     else if (std::abs (e.x - endX) <= 8)    draggingHandle = 1;
+    else if (e.x > startX && e.x < endX)
+    {
+        // Pressed inside the selection, away from the handles:
+        // drag the whole selection window to a new spot.
+        draggingSelection = true;
+        dragPressOffsetSec = owner.xToSeconds (e.x) - owner.startSec;
+    }
     else if (std::abs (e.x - startX) < std::abs (e.x - endX)) draggingHandle = -1;
     else                                    draggingHandle = 1;
 
@@ -251,7 +268,17 @@ void TrimView::WaveformDisplay::mouseDrag (const juce::MouseEvent& e)
 {
     const double seconds = owner.xToSeconds (e.x);
 
-    if (draggingHandle < 0) owner.startSec = seconds;
+    if (draggingSelection)
+    {
+        // Move the whole window, same length, clamped inside
+        // the file.
+        const double length = owner.endSec - owner.startSec;
+        double newStart = juce::jlimit (0.0, owner.fileLengthSec - length,
+                                        seconds - dragPressOffsetSec);
+        owner.startSec = newStart;
+        owner.endSec = newStart + length;
+    }
+    else if (draggingHandle < 0) owner.startSec = seconds;
     else if (draggingHandle > 0) owner.endSec = seconds;
 
     SampleImporter::clampSelection (owner.fileLengthSec, owner.currentMode,
@@ -263,5 +290,7 @@ void TrimView::WaveformDisplay::mouseDrag (const juce::MouseEvent& e)
 void TrimView::WaveformDisplay::mouseUp (const juce::MouseEvent&)
 {
     draggingHandle = 0;
-    owner.restartPreviewIfPlaying();
+    draggingSelection = false;
+    if (owner.playing)
+        owner.startPlayback(); // restart from the moved selection
 }

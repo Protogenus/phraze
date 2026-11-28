@@ -19,11 +19,12 @@ and the test binary exits non-zero.
   the mode's default Attack/Release.
 - `test_plugin_render.cpp` — the whole audio path, unhosted: the
   processor renders silence with no sample, real audio when a note
-  is played, silence again after note-off + release, no sound and a
-  Key change from a keyswitch note, and audio an octave up
-  (varispeed at another pitch). The sine sample is generated in
-  the test; no audio fixture is bundled with the plugin, which
-  ships empty.
+  is played, silence again after note-off + release, audio from
+  MIDI 12 (a vocal note, not a keyswitch), audio an octave up
+  (varispeed at another pitch), the MIDI scale filter, the
+  Trim-view preview, and a Chord-mode triad (no 7th). The sine
+  sample is generated in the test; no audio fixture is bundled
+  with the plugin, which ships empty.
 - `test_utf8_strings.cpp` — JUCE 9's `String(const char*)` reads
   bytes as Latin-1, so every non-ASCII user-visible string must go
   through `juce::String::fromUTF8`. This test locks in that the
@@ -50,7 +51,7 @@ uses the plugin target's generated `JuceHeader.h`.
       matches the mockup (see UI-SPEC.md).
 - [ ] Import a vocal, trim it, save a preset, reload the project:
       the preset and sample come back.
-- [ ] Keyswitches change the Key; the GUI keyboard is scale-locked
-      and the piano roll is not.
+- [ ] The Key dropdown changes the Key; the GUI keyboard is
+      scale-locked and the piano roll is not.
 - [ ] MIDI Learn binds a CC to a knob and the binding survives a
       reload.

@@ -43,9 +43,6 @@ bool PhrazeKeyboard::isNoteEnabled (int midiNote) const
     if (midiNote < lowestNote || midiNote > highestNote)
         return false;
 
-    if (midiNote <= 23)
-        return true; // keyswitch zone is always clickable
-
     return ScaleLock::isNoteInScale (midiNote, currentKey, currentScale);
 }
 
@@ -126,8 +123,6 @@ void PhrazeKeyboard::paint (juce::Graphics& g)
 
     const juce::Colour lavender (0xffad9acf);
     const juce::Colour greyed (0xff3a3648);
-    const juce::Colour keyswitchBlue (0xff2a4a8a);
-    const juce::Colour rootBlue (0xff3b82f6);
     const juce::Colour triggered (0xffa855f7);
     const juce::Colour black (0xff010102);
     const juce::Colour blackGreyed (0xff232030);
@@ -139,11 +134,7 @@ void PhrazeKeyboard::paint (juce::Graphics& g)
         const auto keyBounds = whiteKeyBounds (i).reduced (0.5f, 0.0f);
 
         juce::Colour fill = lavender;
-        if (note <= 23)
-        {
-            fill = (note % 12 == currentKey) ? rootBlue : keyswitchBlue;
-        }
-        else if (! ScaleLock::isNoteInScale (note, currentKey, currentScale))
+        if (! ScaleLock::isNoteInScale (note, currentKey, currentScale))
         {
             fill = greyed;
         }
@@ -169,11 +160,7 @@ void PhrazeKeyboard::paint (juce::Graphics& g)
 
         const auto keyBounds = blackKeyBounds (i);
         juce::Colour fill = black;
-        if (note <= 23)
-        {
-            fill = (note % 12 == currentKey) ? rootBlue : juce::Colour (0xff1a2a4a);
-        }
-        else if (! ScaleLock::isNoteInScale (note, currentKey, currentScale))
+        if (! ScaleLock::isNoteInScale (note, currentKey, currentScale))
         {
             fill = blackGreyed;
         }

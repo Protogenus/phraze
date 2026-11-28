@@ -12,8 +12,9 @@
 //
 // Engine (SPEC.md §5): one imported sample, played back at
 // different rates (plain varispeed resampling), 16 voices, with
-// a keyswitch zone (C0-B0, MIDI 12-23) that sets the Key and a
-// vocal zone (C1 and up, MIDI 24-95) that plays the sample.
+// a vocal zone (MIDI 12-95) that plays the sample, scale-locked.
+// The Key is set via the dropdown only; there is no keyswitch
+// zone.
 //
 // Signal path:
 //   voice synth (formant filter, per-mode ADSR) -> Voice level
@@ -93,10 +94,6 @@ public:
 
     bool hasSample() const { return activeSample != nullptr; }
     int getCurrentKey() const { return currentKey.load(); }
-    // True (once) after a keyswitch changed the Key; the editor
-    // consumes it to sync the "key" parameter. Returns false if
-    // the Key was changed by the dropdown instead.
-    bool consumeKeyswitchFlag() { return keyChangedByKeyswitch.exchange (false); }
     ScaleLock::Scale getCurrentScale() const;
 
     // The active sample buffer (for the editor's waveform displays).
@@ -117,8 +114,12 @@ public:
     std::set<int> getActiveNotesSnapshot() const;
 
     // Trim-view play preview (through the plugin's own output).
+    // The mode is passed in so the preview voice's time cap
+    // matches the TrimView mode — otherwise a Chord (4 s) or Note
+    // (10 s) selection would be cut off at the Chop cap (2 s).
     void startPreview (const juce::AudioBuffer<float>& buffer, double sampleRate,
-                       double startSec, double endSec, int rootNote);
+                       double startSec, double endSec, int rootNote,
+                       Phraze::Mode mode = Phraze::Mode::Chop);
     void stopPreview();
 
     // Inject MIDI from the GUI keyboard (the editor's piano keys).
@@ -139,7 +140,6 @@ public:
 private:
     static std::unique_ptr<juce::PropertiesFile> createPropertiesFile();
     //======================================================================
-    void setKeyFromKeyswitch (int key);
     std::vector<int> chordTonesFor (int midiNote) const;
     void handleMidi (const juce::MidiBuffer& midi, juce::MidiBuffer& synthMidi);
     void handleController (const juce::MidiMessage& message);
@@ -177,14 +177,10 @@ private:
     float currentPanLeft = 1.0f;
     float currentPanRight = 1.0f;
 
+    // The Key (0-11, C=0), kept in sync with the "key" APVTS
+    // parameter by parameterChanged. The Key is set via the
+    // dropdown only; there is no keyswitch zone.
     std::atomic<int> currentKey { 0 }; // 0-11, C=0
-    // Set by a keyswitch note; the editor's timer consumes it to
-    // push the Key to the "key" parameter (so the dropdown follows).
-    // Without this flag the timer overwrote the parameter every
-    // tick, clobbering a dropdown change before parameterChanged
-    // could run — so changing Root Key did nothing until another
-    // UI interaction forced a refresh.
-    std::atomic<bool> keyChangedByKeyswitch { false };
     std::atomic<double> bpm { 120.0 };
 
     // MIDI from the GUI keyboard, merged into the next block.
@@ -209,7 +205,8 @@ private:
     {
         PreviewPlayer();
         void start (const juce::AudioBuffer<float>& buffer, double sampleRate,
-                    double startSec, double endSec, int rootNote);
+                    double startSec, double endSec, int rootNote,
+                    Phraze::Mode mode = Phraze::Mode::Chop);
         void stop();
         void setSampleRate (double newRate);
         void render (juce::AudioBuffer<float>& output, int numSamples);

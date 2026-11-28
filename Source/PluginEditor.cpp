@@ -14,7 +14,7 @@ namespace PhrazeLayout
     // Transpose/Formant 22%.
     constexpr int upperY = 76, upperH = 388;
     constexpr int libraryX = 16,   libraryW = 486;
-    constexpr int keyswitchX = 518, keyswitchW = 662;
+    constexpr int waveformX = 518, waveformW = 662;
     constexpr int transposeX = 1196, transposeW = 324;
 
     // Lower workspace: Voice Controls 39%, Mix 21%, Effects 40%.
@@ -109,13 +109,12 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     addAndMakeVisible (sampleViewport);
 
     // ---- Waveform ----------------------------------------------------
-    // Root Key and Scale Lock live in a slim strip above the
-    // waveform. The Key dropdown shows just the note name (C, D,
-    // E...) — the old "C0 - B0" text read like a range and hid
-    // what the Key is. Together the two dropdowns read as one
-    // thing, e.g. "G" + "Major" = G Major. The blue keyswitch keys
-    // are a shortcut for the same Key: pressing one sets this
-    // dropdown (via the keyswitch flag + syncKeyParameter).
+    // Scale Lock and Key live in a slim strip above the waveform.
+    // Scale Lock is on the left, Key on the right. The Key
+    // dropdown shows just the note name (C, D, E...) — the old
+    // "C0 - B0" text read like a range and hid what the Key is.
+    // Together the two dropdowns read as one thing, e.g. "Major"
+    // + "G" = G Major. The Key is set via this dropdown only.
     for (int i = 0; i < 12; ++i)
         rootKeyBox.addItem (juce::String (ScaleLock::keyName (i)), i + 1);
     scaleBox.addItemList ({ "Chromatic", "Major", "Minor" }, 1);
@@ -411,7 +410,7 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
 
     // ---- Panels ------------------------------------------------------
     drawPanel (design (libraryX, upperY, libraryW, upperH), "VOCAL LIBRARY");
-    drawPanel (design (keyswitchX, upperY, keyswitchW, upperH), "WAVEFORM");
+    drawPanel (design (waveformX, upperY, waveformW, upperH), "WAVEFORM");
     drawPanel (design (transposeX, upperY, transposeW, upperH), "");
     drawPanel (design (voiceX, lowerY, voiceW, lowerH), "VOICE CONTROLS");
     drawPanel (design (mixX, lowerY, mixW, lowerH), ""); // header drawn with the diamond below
@@ -521,12 +520,12 @@ void PhrazeAudioProcessorEditor::resized()
     browseButton.setBounds (design (libraryX + 58, upperY + 288, 120, 32));
     sampleViewport.setBounds (design (libraryX + 232, upperY + 48, 230, 300));
 
-    // Keyswitch & Scale.
-    rootKeyLabel.setBounds (design (keyswitchX + 16, upperY + 34, 300, 18));
-    rootKeyBox.setBounds (design (keyswitchX + 16, upperY + 54, 300, 36));
-    scaleLabel.setBounds (design (keyswitchX + 332, upperY + 34, 300, 18));
-    scaleBox.setBounds (design (keyswitchX + 332, upperY + 54, 300, 36));
-    waveformDisplay.setBounds (design (keyswitchX + 16, upperY + 108, 630, 264));
+    // Scale Lock & Key.
+    scaleLabel.setBounds (design (waveformX + 16, upperY + 34, 300, 18));
+    scaleBox.setBounds (design (waveformX + 16, upperY + 54, 300, 36));
+    rootKeyLabel.setBounds (design (waveformX + 332, upperY + 34, 300, 18));
+    rootKeyBox.setBounds (design (waveformX + 332, upperY + 54, 300, 36));
+    waveformDisplay.setBounds (design (waveformX + 16, upperY + 108, 630, 264));
 
     // Transpose / Formant.
     transposeValueLabel.setBounds (design (transposeX + 16, upperY + 34, 150, 36));
@@ -616,6 +615,12 @@ void PhrazeAudioProcessorEditor::timerCallback()
         keyboard.setKeyAndScale (key, static_cast<ScaleLock::Scale> (scale));
     }
 
+    // The Key has no audible effect in Chromatic mode, so grey
+    // the Key dropdown out there; enable it for Major/Minor.
+    // The timer polls the scale parameter, so this also follows
+    // a preset load or host automation, not just the dropdown.
+    rootKeyBox.setEnabled (scale != 0);
+
     // Mode -> mode switch buttons. The buttons set the parameter on
     // click, but the parameter can also change from a preset load
     // or host automation, so the toggle states follow it here.
@@ -636,7 +641,6 @@ void PhrazeAudioProcessorEditor::timerCallback()
     waveformDisplay.setSample (processor.getActiveSample(), processor.getActiveSampleRate());
     waveformDisplay.setPlaybackFraction (processor.getPlaybackFraction());
 
-    syncKeyParameter();
     updateReadouts();
 
     // Status text.
@@ -669,23 +673,6 @@ void PhrazeAudioProcessorEditor::timerCallback()
         lastSampleSignature = signature;
         refreshSampleList();
     }
-}
-
-void PhrazeAudioProcessorEditor::syncKeyParameter()
-{
-    // Push the Key to the "key" parameter ONLY when a keyswitch
-    // changed it (flag set by the processor). The dropdown changes
-    // the parameter directly via its attachment, and parameterChanged
-    // updates currentKey from it — so if this ran every tick it
-    // overwrote the dropdown change before parameterChanged could
-    // run, and changing Root Key did nothing until another UI
-    // interaction forced a refresh.
-    if (! processor.consumeKeyswitchFlag())
-        return;
-
-    const int key = processor.getCurrentKey();
-    auto* param = processor.apvts.getParameter ("key");
-    param->setValueNotifyingHost (param->getNormalisableRange().convertTo0to1 ((float) key));
 }
 
 void PhrazeAudioProcessorEditor::updateReadouts()
@@ -967,7 +954,7 @@ void PhrazeAudioProcessorEditor::showTrimView (const SampleImporter::LoadResult&
 
     trimDialog.reset (options.create());
     trimDialog->setVisible (true);
-    trimDialog->centreWithSize (900, 560);
+    trimDialog->centreWithSize (760, 480);
 }
 
 //======================================================================

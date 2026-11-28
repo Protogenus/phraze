@@ -7,11 +7,15 @@
 // TrimView — the trim step for long files. SPEC.md §5.1.1.
 //
 // A file longer than 2 s opens this view instead of being imported
-// as-is. It shows the waveform, a play-preview button, and
-// start/end handles. The handles are restricted by mode:
-// Chop 2 s, Chord 4 s, Note 10 s, minimum 0.1 s. Changing the
-// mode shrinks an over-wide selection from the end. Only the
-// trimmed region is stored in the soundbank.
+// as-is. It shows the waveform, Play/Stop buttons, and start/end
+// handles. The handles are restricted by mode: Chop 2 s, Chord
+// 4 s, Note 10 s, minimum 0.1 s. Switching mode sets the
+// selection to the new mode's max length (anchored at the current
+// start, clamped to the file), so the handles visibly move.
+// Clicking and holding inside the selection (away from the
+// handles) and dragging moves the whole selection window to a new
+// spot in the sample. Only the trimmed region is stored in the
+// soundbank.
 class TrimView : public juce::Component
 {
 public:
@@ -40,11 +44,17 @@ private:
 
         TrimView& owner;
         int draggingHandle = 0; // -1 start, +1 end, 0 none
+        // Move-drag: pressing inside the selection (away from the
+        // handles) drags the whole selection window. The offset
+        // (in seconds) from the press point to the selection start.
+        bool draggingSelection = false;
+        double dragPressOffsetSec = 0.0;
     };
 
     void setMode (Phraze::Mode mode);
     void updateInfoLabel();
-    void restartPreviewIfPlaying();
+    void startPlayback();
+    void stopPlayback();
     double xToSeconds (int x) const;
     int secondsToX (double seconds) const;
 
@@ -57,7 +67,7 @@ private:
     double startSec = 0.0;
     double endSec = 2.0;
     double fileLengthSec = 0.0;
-    bool previewing = false;
+    bool playing = false;
 
     // Precomputed waveform peaks (min/max per column).
     std::vector<float> peakMin, peakMax;
@@ -67,7 +77,8 @@ private:
     juce::TextButton chopButton { "Chop" };
     juce::TextButton chordButton { "Chord" };
     juce::TextButton noteButton { "Note" };
-    juce::TextButton previewButton { "Preview" };
+    juce::TextButton playButton { "Play" };
+    juce::TextButton stopButton { "Stop" };
     juce::TextButton useButton { "Use this chop" };
     juce::TextButton cancelButton { "Cancel" };
     juce::Label titleLabel;

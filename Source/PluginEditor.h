@@ -72,7 +72,6 @@ private:
     void saveCurrentPreset();
     void deleteCurrentPreset();
     void updateReadouts();
-    void syncKeyParameter();
     juce::String formatParamValue (const juce::String& paramId) const;
 
     // A square button that draws a vector icon (floppy, trash, gear,
