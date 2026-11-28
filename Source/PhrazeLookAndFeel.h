@@ -29,14 +29,14 @@ struct PhrazeLookAndFeel : public juce::LookAndFeel_V4
     // Fonts (UI-SPEC.md §1) — embedded from Assets/Fonts/, loaded
     // from binary data so the plugin does not depend on the fonts
     // being installed on the user's machine.
-    //   Audiowide  — display font (value readouts).
-    //   Orbitron   — header/titles font (panel titles, PHRAZE logo).
+    //   Audiowide  — display font (value readouts, PHRAZE logo).
+    //   Orbitron   — header/titles font (panel titles, VOCAL INSTRUMENT).
     //   Inter      — body font (labels, buttons, dropdowns, status).
     // If the embedded data is missing, each falls back to the
     // default sans so the UI still renders.
     static juce::Font displayFont (int size);  // Audiowide
     static juce::Font headerFont (int size);   // Orbitron Bold
-    static juce::Font titleFont (int size);    // Orbitron Bold
+    static juce::Font titleFont (int size);    // Audiowide
     static juce::Font bodyFont (int size);     // Inter Regular
     static juce::Font bodyFontMedium (int size); // Inter Medium
     static juce::Font bodyFontBold (int size);   // Inter Bold

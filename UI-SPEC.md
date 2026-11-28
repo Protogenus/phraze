@@ -47,13 +47,13 @@ so the plugin does not depend on the fonts being installed on the
 user's machine. They load at runtime via
 `juce::Typeface::createSystemTypefaceFor` (PhrazeLookAndFeel).
 
-- **Audiowide** (Regular) — the display font. All value readouts:
-  Pitch, Glide, Attack, Release, Transpose, Formant, Reverb
-  Mix/Size, Delay Mix/Feedback.
+- **Audiowide** (Regular) — the display font. The PHRAZE logo,
+  and all value readouts: Pitch, Glide, Attack, Release,
+  Transpose, Formant, Reverb Mix/Size, Delay Mix/Feedback.
 - **Orbitron** (Regular + Bold) — the header/titles font. Panel
   titles (VOCAL LIBRARY, WAVEFORM, VOICE CONTROLS, MIX,
-  EFFECTS) in Orbitron Bold 18 pt, the PHRAZE logo, and the
-  "VOCAL INSTRUMENT" subtitle.
+  EFFECTS) in Orbitron Bold 18 pt, and the "VOCAL INSTRUMENT"
+  subtitle.
 - **Inter** (Regular, Medium, Bold) — the body font. Everything
   else: labels, buttons, dropdowns, the status bar, the Vocal
   Library file list, the TrimView text, popup menus.
