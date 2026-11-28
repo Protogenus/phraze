@@ -164,6 +164,12 @@ strip above the waveform.
   key from C0 up is a vocal slice, and the scale lock (Major /
   Minor) filters the GUI keyboard and MIDI input. The Key is set
   via the dropdown only. Out-of-scale keys are greyed.
+- Root-note marker (added 2026-11-28): a small white diamond with
+  a violet edge sits near the bottom of the key that plays the
+  loaded sample at its natural pitch (no shift). It follows the
+  sample's root note (C3 by default, or the note in the filename),
+  so it moves when a different sample or preset is loaded. It shows
+  even when the root key is greyed out by the scale lock.
 
 ### C. TRANSPOSE & FORMANT (Top-Right Panel)
 

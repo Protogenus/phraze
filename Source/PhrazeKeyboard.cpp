@@ -24,6 +24,32 @@ void PhrazeKeyboard::setKeyAndScale (int key, ScaleLock::Scale scale)
     }
 }
 
+void PhrazeKeyboard::setRootNote (int midiNote)
+{
+    if (midiNote != rootNote)
+    {
+        rootNote = midiNote;
+        repaint();
+    }
+}
+
+juce::Rectangle<float> PhrazeKeyboard::keyBoundsForNote (int midiNote) const
+{
+    if (midiNote < lowestNote || midiNote > highestNote)
+        return {};
+
+    // White-key degree (0-6) for each pitch class, -1 for black.
+    static const int whiteDegree[] = { 0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6 };
+    const int pc = (midiNote - lowestNote) % 12;
+    const int octave = (midiNote - lowestNote) / 12;
+
+    if (whiteDegree[pc] >= 0)
+        return whiteKeyBounds (octave * 7 + whiteDegree[pc]);
+
+    // Black key: the black key after the white key below it.
+    return blackKeyBounds (octave * 7 + whiteDegree[pc - 1]);
+}
+
 juce::Rectangle<float> PhrazeKeyboard::whiteKeyBounds (int whiteIndex) const
 {
     const float w = (float) getWidth() / (float) numWhiteKeys;
@@ -172,5 +198,31 @@ void PhrazeKeyboard::paint (juce::Graphics& g)
         g.fillRoundedRectangle (keyBounds, 2.0f);
         g.setColour (juce::Colour (0xff3a3454));
         g.drawRoundedRectangle (keyBounds, 2.0f, 0.5f);
+    }
+
+    // Root-note marker: a small white diamond with a violet edge on
+    // the key that plays the sample at its natural pitch. It draws
+    // last so it sits on top of the key, and it shows even when the
+    // root is greyed out by the scale lock — the baseline is the
+    // baseline regardless of which notes the scale allows.
+    if (rootNote >= lowestNote && rootNote <= highestNote)
+    {
+        const auto key = keyBoundsForNote (rootNote);
+        if (! key.isEmpty())
+        {
+            const float d = juce::jmin (key.getWidth() * 0.42f, 14.0f);
+            const float cx = key.getCentreX();
+            const float cy = key.getBottom() - juce::jmin (key.getHeight() * 0.18f, 22.0f);
+            juce::Path diamond;
+            diamond.startNewSubPath (cx, cy - d * 0.5f);
+            diamond.lineTo (cx + d * 0.5f, cy);
+            diamond.lineTo (cx, cy + d * 0.5f);
+            diamond.lineTo (cx - d * 0.5f, cy);
+            diamond.closeSubPath();
+            g.setColour (juce::Colour (0xffffffff));
+            g.fillPath (diamond);
+            g.setColour (triggered);
+            g.strokePath (diamond, juce::PathStrokeType (1.0f));
+        }
     }
 }

@@ -15,6 +15,7 @@ void runGlideTests();
 void runUtf8StringTests();
 void runMelodyTests();
 void runFactoryPresetTests();
+void runKeyboardRootMarkerTests();
 
 int main()
 {
@@ -30,6 +31,7 @@ int main()
     runGlideTests();
     runMelodyTests();
     runFactoryPresetTests();
+    runKeyboardRootMarkerTests();
 
     const int failures = phrazeTestFailures();
     if (failures == 0)

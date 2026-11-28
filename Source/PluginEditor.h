@@ -229,6 +229,7 @@ private:
     juce::String lastLibrarySignature;
     int lastKey = -1;
     int lastScale = -1;
+    int lastRootNote = -1;
     int lastMode = -1;
     std::set<int> lastActiveNotes;
 };
