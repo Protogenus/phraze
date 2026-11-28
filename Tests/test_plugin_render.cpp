@@ -265,10 +265,11 @@ void runPluginRenderTests()
         setScale (0); // back to Chromatic
     }
 
-    // 9. Selecting a mode sets the best defaults for it: the
-    // Attack/Release knobs jump to the mode's defaults and Glide
-    // goes to 0, so the user gets the best experience for that
-    // mode immediately.
+    // 9. Mode defaults come ONLY from the UI mode buttons
+    // (applyModeDefaults), never from the mode parameter itself.
+    // Setting the mode parameter (preset load, project reload,
+    // host automation) must NOT reset attack/release/glide;
+    // applyModeDefaults (what the faceplate buttons call) does.
     {
         auto* modeParam = proc.apvts.getParameter ("mode");
         auto* attackParam = proc.apvts.getParameter ("attack");
@@ -276,27 +277,258 @@ void runPluginRenderTests()
         auto* glideParam = proc.apvts.getParameter ("glide");
         CHECK (modeParam != nullptr && attackParam != nullptr
                && releaseParam != nullptr && glideParam != nullptr);
-        auto setMode = [&] (float index)
+        auto setParam = [] (juce::RangedAudioParameter* p, float value)
         {
-            modeParam->setValueNotifyingHost (
-                modeParam->getNormalisableRange().convertTo0to1 (index));
+            p->setValueNotifyingHost (p->getNormalisableRange().convertTo0to1 (value));
         };
         auto paramValue = [] (juce::RangedAudioParameter* p)
         {
             return p->getNormalisableRange().convertFrom0to1 (p->getValue());
         };
-        setMode (1.0f); // Chord
+        // Tweak attack/release away from every mode default.
+        setParam (attackParam, 100.0f);
+        setParam (releaseParam, 400.0f);
+        setParam (glideParam, 200.0f);
+        // Changing the mode parameter alone must NOT reset them.
+        setParam (modeParam, 1.0f); // Chord
+        CHECK_NEAR (paramValue (attackParam), 100.0, 1e-4);
+        CHECK_NEAR (paramValue (releaseParam), 400.0, 1e-4);
+        CHECK_NEAR (paramValue (glideParam), 200.0, 1e-4);
+        setParam (modeParam, 2.0f); // Note
+        CHECK_NEAR (paramValue (attackParam), 100.0, 1e-4);
+        CHECK_NEAR (paramValue (releaseParam), 400.0, 1e-4);
+        CHECK_NEAR (paramValue (glideParam), 200.0, 1e-4);
+        // The UI path (mode buttons) DOES apply the defaults.
+        proc.applyModeDefaults (1); // Chord
         CHECK_NEAR (paramValue (attackParam), 5.0, 1e-4);
         CHECK_NEAR (paramValue (releaseParam), 300.0, 1e-4);
         CHECK_NEAR (paramValue (glideParam), 0.0, 1e-6);
-        setMode (2.0f); // Note
+        proc.applyModeDefaults (2); // Note
         CHECK_NEAR (paramValue (attackParam), 80.0, 1e-4);
         CHECK_NEAR (paramValue (releaseParam), 500.0, 1e-4);
         CHECK_NEAR (paramValue (glideParam), 0.0, 1e-6);
-        setMode (0.0f); // Chop
+        proc.applyModeDefaults (0); // Chop
         CHECK_NEAR (paramValue (attackParam), 2.0, 1e-4);
         CHECK_NEAR (paramValue (releaseParam), 120.0, 1e-4);
         CHECK_NEAR (paramValue (glideParam), 0.0, 1e-6);
+    }
+
+    // 10. A preset's own attack/release survive applyPreset even
+    // when its mode differs from the current one (applyPreset
+    // sets mode first, and the mode listener no longer resets
+    // them). Before the fix, applying a Note preset with
+    // attack 100 / release 400 while in Chop mode reset them to
+    // the Note defaults (80/500).
+    {
+        Phraze::Preset p2;
+        p2.name = "Test2";
+        p2.mode = Phraze::Mode::Note;
+        p2.sample = "samples/test-C3.wav";
+        p2.rootNote = 60;
+        p2.attackMs = 100.0f;
+        p2.releaseMs = 400.0f;
+        p2.glideMs = 200.0f;
+        p2.voiceDb = 0.0f;
+        p2.dryDb = -60.0f;
+        p2.reverbDb = -60.0f;
+        p2.delayMix = 0.0f;
+        proc.applyPreset (p2);
+        auto paramValue = [&proc] (const char* id)
+        {
+            auto* param = proc.apvts.getParameter (id);
+            return param->getNormalisableRange().convertFrom0to1 (param->getValue());
+        };
+        CHECK_NEAR (paramValue ("attack"), 100.0, 1e-4);
+        CHECK_NEAR (paramValue ("release"), 400.0, 1e-4);
+        CHECK_NEAR (paramValue ("glide"), 200.0, 1e-4);
+        CHECK_NEAR (paramValue ("mode"), 2.0, 1e-4); // Note
+        // Back to Chop defaults for the tests below.
+        proc.applyModeDefaults (0);
+    }
+
+    // 11. CC 123 (All Notes Off) and CC 120 (All Sound Off) are
+    // handled. They used to be dead code: isController() is true
+    // for every CC, so the branch that checked for them never
+    // ran and a host panic left stuck notes.
+    {
+        auto cc = [] (int number)
+        {
+            juce::MidiBuffer midi;
+            midi.addEvent (juce::MidiMessage::controllerEvent (1, number, 0), 0);
+            return midi;
+        };
+        proc.applyModeDefaults (0); // Chop (monophonic, no chord tones)
+        CHECK (processOneBlock (proc, noteOn (60)) > 0.01);
+        CHECK (proc.getActiveNotesSnapshot().count (60) > 0);
+        processOneBlock (proc, cc (123)); // All Notes Off
+        CHECK (proc.getActiveNotesSnapshot().empty());
+        double tailRms = 0.0;
+        for (int i = 0; i < 30; ++i)
+            tailRms = processOneBlock (proc, {});
+        CHECK (tailRms < 1e-4);
+
+        CHECK (processOneBlock (proc, noteOn (60)) > 0.01);
+        CHECK (proc.getActiveNotesSnapshot().count (60) > 0);
+        processOneBlock (proc, cc (120)); // All Sound Off
+        CHECK (proc.getActiveNotesSnapshot().empty());
+        double afterRms = 0.0;
+        for (int i = 0; i < 5; ++i)
+            afterRms = juce::jmax (afterRms, processOneBlock (proc, {}));
+        CHECK (afterRms < 1e-4);
+    }
+
+    // 12. The TrimView preview plays at the sample's ROOT note,
+    // not a fixed note 60. A 440 Hz sine rooted at C2 (48) must
+    // preview at 440 Hz; the old code started the preview voice
+    // at note 60, which would play it 24 semitones up (880 Hz).
+    // Frequency is estimated from zero crossings over the middle
+    // of the preview.
+    {
+        juce::AudioBuffer<float> sine (2, 44100);
+        for (int i = 0; i < 44100; ++i)
+        {
+            const float s = 0.5f * std::sin (2.0f * juce::MathConstants<float>::pi
+                                             * 440.0f * (float) i / 44100.0f);
+            sine.setSample (0, i, s);
+            sine.setSample (1, i, s);
+        }
+        proc.startPreview (sine, 44100.0, 0.0, 1.0, 48); // root C2
+        juce::AudioBuffer<float> out (2, 22016); // 43 blocks of 512 (~0.5 s)
+        out.clear();
+        for (int b = 0; b < 43; ++b)
+        {
+            juce::AudioBuffer<float> block (2, 512);
+            block.clear();
+            juce::MidiBuffer empty;
+            proc.processBlock (block, empty);
+            const int offset = b * 512;
+            for (int ch = 0; ch < 2; ++ch)
+                out.copyFrom (ch, offset, block, ch, 0, 512);
+        }
+        proc.stopPreview();
+        // Count zero crossings between 0.1 s and 0.5 s (skipping
+        // the attack transient).
+        int crossings = 0;
+        const float* data = out.getReadPointer (0);
+        for (int i = 4410 + 1; i < 22016; ++i)
+            if ((data[i - 1] < 0.0f) != (data[i] < 0.0f))
+                ++crossings;
+        const double seconds = (22016 - 4410) / 44100.0;
+        const double freq = (crossings / 2.0) / seconds;
+        std::printf ("preview: estimated frequency = %.1f Hz (expected 440)\n", freq);
+        CHECK (freq > 400.0 && freq < 480.0);
+    }
+
+    // 13. Chord shared tones use reference counts. C {60,64,67}
+    // and G {67,71,74} share 67: releasing C must leave 67
+    // highlighted (it is still held by the G chord). With the
+    // old bitmask code, releasing C cleared it. Also covers the
+    // choke case: releasing a choked chord's root must not clear
+    // the new chord's tones. (In Chromatic mode the fallback is
+    // a major triad, so G is {67,71,74}.)
+    {
+        auto* modeParam = proc.apvts.getParameter ("mode");
+        modeParam->setValueNotifyingHost (
+            modeParam->getNormalisableRange().convertTo0to1 (1.0f)); // Chord
+        setScale (0); // Chromatic
+        // Two chord roots in the same block (choke fires once,
+        // then both chords sound together).
+        juce::MidiBuffer both;
+        both.addEvent (juce::MidiMessage::noteOn (1, 60, 0.9f), 0);
+        both.addEvent (juce::MidiMessage::noteOn (1, 67, 0.9f), 0);
+        processOneBlock (proc, both);
+        const auto notesBoth = proc.getActiveNotesSnapshot();
+        CHECK (notesBoth.size() == 5);
+        CHECK (notesBoth.count (60) > 0);
+        CHECK (notesBoth.count (64) > 0);
+        CHECK (notesBoth.count (67) > 0);
+        CHECK (notesBoth.count (71) > 0);
+        CHECK (notesBoth.count (74) > 0);
+        // Release C: 67 stays (held by the G chord).
+        processOneBlock (proc, noteOff (60));
+        const auto notesG = proc.getActiveNotesSnapshot();
+        CHECK (notesG.size() == 3);
+        CHECK (notesG.count (60) == 0);
+        CHECK (notesG.count (64) == 0);
+        CHECK (notesG.count (67) > 0);
+        CHECK (notesG.count (71) > 0);
+        CHECK (notesG.count (74) > 0);
+        processOneBlock (proc, noteOff (67));
+        for (int i = 0; i < 30; ++i)
+            processOneBlock (proc, {});
+        CHECK (proc.getActiveNotesSnapshot().empty());
+
+        // Choke case: press C, then press G (choke replaces C's
+        // chord with G's), then release C — G's tones must stay.
+        processOneBlock (proc, noteOn (60));
+        CHECK (proc.getActiveNotesSnapshot().size() == 3);
+        processOneBlock (proc, noteOn (67));
+        const auto notesAfterChoke = proc.getActiveNotesSnapshot();
+        CHECK (notesAfterChoke.size() == 3);
+        CHECK (notesAfterChoke.count (67) > 0);
+        CHECK (notesAfterChoke.count (71) > 0);
+        CHECK (notesAfterChoke.count (74) > 0);
+        processOneBlock (proc, noteOff (60)); // releasing the choked root
+        const auto notesKept = proc.getActiveNotesSnapshot();
+        CHECK (notesKept.size() == 3);
+        CHECK (notesKept.count (67) > 0);
+        CHECK (notesKept.count (71) > 0);
+        CHECK (notesKept.count (74) > 0);
+        processOneBlock (proc, noteOff (67));
+        for (int i = 0; i < 30; ++i)
+            processOneBlock (proc, {});
+        CHECK (proc.getActiveNotesSnapshot().empty());
+        proc.applyModeDefaults (0); // back to Chop
+    }
+
+    // 14. State round-trip: the sample is embedded in the state,
+    // so a project moved to a machine without the soundbank still
+    // loads its sample — and the tweaked attack/release survive
+    // the reload (the old code stored an absolute preset path
+    // and a name, so it loaded silent or the wrong preset).
+    {
+        // Tweak attack/release away from the mode defaults, then
+        // save the state.
+        auto* attackParam = proc.apvts.getParameter ("attack");
+        auto* releaseParam = proc.apvts.getParameter ("release");
+        attackParam->setValueNotifyingHost (
+            attackParam->getNormalisableRange().convertTo0to1 (100.0f));
+        releaseParam->setValueNotifyingHost (
+            releaseParam->getNormalisableRange().convertTo0to1 (400.0f));
+        juce::MemoryBlock state;
+        proc.getStateInformation (state);
+        CHECK (state.getSize() > 100000); // the embedded WAV is in there
+
+        // Simulate moving to another machine: delete the
+        // soundbank sample file.
+        tempBank.getChildFile ("samples").getChildFile ("test-C3.wav").deleteFile();
+
+        // A fresh processor with an empty soundbank.
+        PhrazeAudioProcessor proc2;
+        const juce::File emptyBank = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                         .getChildFile ("PhrazeTests-EmptyBank");
+        emptyBank.deleteRecursively();
+        emptyBank.createDirectory();
+        proc2.getSoundbank().setSoundbankPath (emptyBank);
+        proc2.getSoundbank().ensureLayout();
+        proc2.prepareToPlay (44100.0, 512);
+        proc2.setStateInformation (state.getData(), (int) state.getSize());
+
+        CHECK (proc2.hasSample()); // the embedded sample loaded
+        auto paramValue2 = [&proc2] (const char* id)
+        {
+            auto* param = proc2.apvts.getParameter (id);
+            return param->getNormalisableRange().convertFrom0to1 (param->getValue());
+        };
+        CHECK_NEAR (paramValue2 ("attack"), 100.0, 1e-4);
+        CHECK_NEAR (paramValue2 ("release"), 400.0, 1e-4);
+        juce::AudioBuffer<float> buffer (2, 512);
+        buffer.clear();
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.9f), 0);
+        proc2.processBlock (buffer, midi);
+        CHECK (rmsOf (buffer) > 0.01); // it sounds, with no soundbank
+        emptyBank.deleteRecursively();
     }
 
     // Restore the machine's settings and clean up.

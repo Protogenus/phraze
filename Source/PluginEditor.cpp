@@ -93,13 +93,20 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     {
         fileChooser = std::make_unique<juce::FileChooser> (
             "Import a vocal file", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3");
+        // The callback fires asynchronously; the editor may be
+        // closed by then (hosts close plugin UIs constantly), so
+        // it holds a SafePointer and bails out if the editor is
+        // gone instead of touching a dead `this`.
+        juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
         fileChooser->launchAsync (juce::FileBrowserComponent::openMode
                                       | juce::FileBrowserComponent::canSelectFiles,
-                                  [this] (const juce::FileChooser& chooser)
+                                  [safeThis] (const juce::FileChooser& chooser)
                                   {
+                                      if (safeThis == nullptr)
+                                          return;
                                       const auto file = chooser.getResult();
                                       if (file.existsAsFile())
-                                          startImport (file);
+                                          safeThis->startImport (file);
                                   });
     };
     addAndMakeVisible (browseButton);
@@ -202,8 +209,13 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     // changes from elsewhere (preset load, host automation).
     auto setMode = [this] (int modeIndex)
     {
-        auto* param = processor.apvts.getParameter ("mode");
-        param->setValueNotifyingHost (param->getNormalisableRange().convertTo0to1 ((float) modeIndex));
+        // The UI mode buttons are the ONLY place mode defaults
+        // are applied: the mode's best Attack/Release + Glide 0.
+        // The mode parameter listener deliberately does not do
+        // this, so a preset load, a project reload, or host
+        // automation of mode cannot clobber the preset's or the
+        // user's own values.
+        processor.applyModeDefaults (modeIndex);
     };
     modeChopButton.setClickingTogglesState (true);
     modeChordButton.setClickingTogglesState (true);
@@ -291,11 +303,15 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     startTimerHz (30);
 
     // Ask about the soundbank location once, after the editor opens.
-    juce::MessageManager::callAsync ([this] { checkSoundbankState(); });
+    juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
+    juce::MessageManager::callAsync ([safeThis] { if (safeThis != nullptr) safeThis->checkSoundbankState(); });
 }
 
 PhrazeAudioProcessorEditor::~PhrazeAudioProcessorEditor()
 {
+    // Disarm MIDI Learn so a stale armed state does not linger
+    // after the UI closes (and so queued learn CCs are dropped).
+    processor.setMidiLearnArmed (false);
     setLookAndFeel (nullptr);
 }
 
@@ -593,6 +609,11 @@ void PhrazeAudioProcessorEditor::resized()
 
 void PhrazeAudioProcessorEditor::timerCallback()
 {
+    // Drain the MIDI-learn event queue: the audio thread only
+    // enqueues CC numbers here; the binding, file I/O and status
+    // text happen on the message thread in processMidiLearnQueue.
+    processor.processMidiLearnQueue();
+
     // Active notes -> keyboard illumination.
     const auto notes = processor.getActiveNotesSnapshot();
     if (notes != lastActiveNotes)
@@ -756,17 +777,17 @@ void PhrazeAudioProcessorEditor::showPresetMenu()
     if (groups.empty())
         menu.addItem (1, juce::String::fromUTF8 ("(No presets — import a vocal file)"), false);
 
+    juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetMenuButton),
-                        [this, idToIndex] (int result)
+                        [safeThis, idToIndex] (int result)
                         {
-                            if (result > 0)
+                            if (safeThis == nullptr || result <= 0)
+                                return;
+                            auto it = idToIndex.find (result);
+                            if (it != idToIndex.end() && it->second >= 0)
                             {
-                                auto it = idToIndex.find (result);
-                                if (it != idToIndex.end() && it->second >= 0)
-                                {
-                                    processor.loadPresetAtIndex (it->second);
-                                    refreshPresetMenuButton();
-                                }
+                                safeThis->processor.loadPresetAtIndex (it->second);
+                                safeThis->refreshPresetMenuButton();
                             }
                         });
 }
@@ -801,6 +822,7 @@ void PhrazeAudioProcessorEditor::deleteCurrentPreset()
     }
 
     const juce::String name = current->name;
+    juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
     juce::AlertWindow::showAsync (
         juce::MessageBoxOptions()
             .withIconType (juce::MessageBoxIconType::QuestionIcon)
@@ -808,24 +830,24 @@ void PhrazeAudioProcessorEditor::deleteCurrentPreset()
             .withMessage ("Delete the preset \"" + name + "\"? The preset file will be removed. The sample stays in the Vocal Library.")
             .withButton ("Delete", 1)
             .withButton ("Cancel", 0),
-        [this] (int result)
+        [safeThis] (int result)
         {
-            if (result != 1)
+            if (safeThis == nullptr || result != 1)
                 return;
 
-            processor.getPresets().deleteCurrentPreset();
-            if (processor.getPresets().getNumPresets() > 0)
+            safeThis->processor.getPresets().deleteCurrentPreset();
+            if (safeThis->processor.getPresets().getNumPresets() > 0)
             {
-                processor.loadPresetAtIndex (0);
+                safeThis->processor.loadPresetAtIndex (0);
             }
             else
             {
                 // No presets left: clear the sound, keep the knobs.
-                auto preset = processor.getCurrentPreset();
+                auto preset = safeThis->processor.getCurrentPreset();
                 preset.sample = "";
-                processor.applyPreset (preset);
+                safeThis->processor.applyPreset (preset);
             }
-            refreshPresetMenuButton();
+            safeThis->refreshPresetMenuButton();
         });
 }
 
@@ -867,6 +889,7 @@ void PhrazeAudioProcessorEditor::layoutSampleRows()
 
 void PhrazeAudioProcessorEditor::removeSampleFile (const juce::File& file)
 {
+    juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
     juce::AlertWindow::showAsync (
         juce::MessageBoxOptions()
             .withIconType (juce::MessageBoxIconType::QuestionIcon)
@@ -874,24 +897,24 @@ void PhrazeAudioProcessorEditor::removeSampleFile (const juce::File& file)
             .withMessage ("Remove \"" + file.getFileName() + "\" from the Vocal Library? The file will be deleted from the soundbank. Presets using it will no longer find their sample.")
             .withButton ("Remove", 1)
             .withButton ("Cancel", 0),
-        [this, file] (int result)
+        [safeThis, file] (int result)
         {
-            if (result != 1)
+            if (safeThis == nullptr || result != 1)
                 return;
 
-            if (selectedSampleFile == file)
-                selectedSampleFile = juce::File();
+            if (safeThis->selectedSampleFile == file)
+                safeThis->selectedSampleFile = juce::File();
 
-            if (processor.getCurrentPreset().sample.endsWith (file.getFileName()))
+            if (safeThis->processor.getCurrentPreset().sample.endsWith (file.getFileName()))
             {
-                auto preset = processor.getCurrentPreset();
+                auto preset = safeThis->processor.getCurrentPreset();
                 preset.sample = "";
-                processor.applyPreset (preset);
+                safeThis->processor.applyPreset (preset);
             }
 
             file.deleteFile();
-            processor.getPresets().rescan();
-            refreshSampleList();
+            safeThis->processor.getPresets().rescan();
+            safeThis->refreshSampleList();
         });
 }
 
@@ -932,14 +955,18 @@ void PhrazeAudioProcessorEditor::showTrimView (const SampleImporter::LoadResult&
         {
             // Close the dialog on the next message-thread pass, so
             // the TrimView is not deleted from inside its own
-            // button handler.
-            juce::MessageManager::callAsync ([this, accepted, startSec, endSec, mode]
+            // button handler. The editor may be closed by then,
+            // so this holds a SafePointer.
+            juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
+            juce::MessageManager::callAsync ([safeThis, accepted, startSec, endSec, mode]
             {
-                trimDialog.reset();
+                if (safeThis == nullptr)
+                    return;
+                safeThis->trimDialog.reset();
                 if (accepted)
-                    processor.finishImport (startSec, endSec, mode);
-                refreshSampleList();
-                refreshPresetMenuButton();
+                    safeThis->processor.finishImport (startSec, endSec, mode);
+                safeThis->refreshSampleList();
+                safeThis->refreshPresetMenuButton();
             });
         }));
     options.dialogTitle = "Trim Sample";
@@ -967,23 +994,29 @@ void PhrazeAudioProcessorEditor::showSettingsMenu()
     menu.addSeparator();
     menu.addItem (6, "About PHRAZE");
 
+    // The menu fires asynchronously; the editor may be closed by
+    // then, so the callback holds a SafePointer (created here,
+    // while `this` is alive) instead of a raw `this`.
+    juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&settingsButton),
-                        [this] (int result)
+                        [safeThis] (int result)
                         {
+                            if (safeThis == nullptr)
+                                return;
                             switch (result)
                             {
                                 case 1:
-                                case 2: locateSoundbank(); break;
-                                case 3: importExpansionPack(); break;
+                                case 2: safeThis->locateSoundbank(); break;
+                                case 3: safeThis->importExpansionPack(); break;
                                 case 4:
-                                    processor.getPresets().rescan();
-                                    refreshSampleList();
-                                    refreshPresetMenuButton();
-                                    processor.setStatusMessage ("Soundbank rescanned.");
+                                    safeThis->processor.getPresets().rescan();
+                                    safeThis->refreshSampleList();
+                                    safeThis->refreshPresetMenuButton();
+                                    safeThis->processor.setStatusMessage ("Soundbank rescanned.");
                                     break;
                                 case 5:
-                                    processor.clearMidiLearnBindings();
-                                    processor.setStatusMessage ("MIDI Learn bindings cleared.");
+                                    safeThis->processor.clearMidiLearnBindings();
+                                    safeThis->processor.setStatusMessage ("MIDI Learn bindings cleared.");
                                     break;
                                 case 6:
                                     juce::AlertWindow::showMessageBoxAsync (
@@ -1001,47 +1034,59 @@ void PhrazeAudioProcessorEditor::locateSoundbank()
 {
     fileChooser = std::make_unique<juce::FileChooser> (
         "Locate Soundbank Folder", processor.getSoundbank().getSoundbankPath());
+    juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode
                                   | juce::FileBrowserComponent::canSelectDirectories,
-                              [this] (const juce::FileChooser& chooser)
+                              [safeThis] (const juce::FileChooser& chooser)
                               {
+                                  if (safeThis == nullptr)
+                                      return;
                                   const auto dir = chooser.getResult();
                                   if (! dir.isDirectory())
                                       return;
-                                  processor.getSoundbank().setSoundbankPath (dir);
-                                  processor.getPresets().rescan();
-                                  refreshSampleList();
-                                  refreshPresetMenuButton();
-                                  processor.setStatusMessage ("Soundbank: " + dir.getFullPathName());
+                                  safeThis->processor.getSoundbank().setSoundbankPath (dir);
+                                  // A located soundbank clears a
+                                  // previous "dismissed" prompt, so
+                                  // a future missing folder prompts
+                                  // again.
+                                  if (safeThis->processor.getProperties() != nullptr)
+                                      safeThis->processor.getProperties()->removeValue ("soundbankPromptDismissed");
+                                  safeThis->processor.getPresets().rescan();
+                                  safeThis->refreshSampleList();
+                                  safeThis->refreshPresetMenuButton();
+                                  safeThis->processor.setStatusMessage ("Soundbank: " + dir.getFullPathName());
                               });
 }
 
 void PhrazeAudioProcessorEditor::importExpansionPack()
 {
     fileChooser = std::make_unique<juce::FileChooser> ("Choose an expansion pack folder", juce::File());
+    juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode
                                   | juce::FileBrowserComponent::canSelectDirectories,
-                              [this] (const juce::FileChooser& chooser)
+                              [safeThis] (const juce::FileChooser& chooser)
                               {
+                                  if (safeThis == nullptr)
+                                      return;
                                   const auto packDir = chooser.getResult();
                                   if (! packDir.isDirectory())
                                       return;
-                                  auto dest = processor.getSoundbank().getExpansionsFolder()
+                                  auto dest = safeThis->processor.getSoundbank().getExpansionsFolder()
                                                   .getChildFile (packDir.getFileName());
                                   if (dest.isDirectory())
                                   {
-                                      processor.setStatusMessage ("That expansion pack is already installed.");
+                                      safeThis->processor.setStatusMessage ("That expansion pack is already installed.");
                                       return;
                                   }
                                   if (packDir.copyDirectoryTo (dest))
                                   {
-                                      processor.getPresets().rescan();
-                                      refreshPresetMenuButton();
-                                      processor.setStatusMessage ("Installed expansion pack: " + packDir.getFileName());
+                                      safeThis->processor.getPresets().rescan();
+                                      safeThis->refreshPresetMenuButton();
+                                      safeThis->processor.setStatusMessage ("Installed expansion pack: " + packDir.getFileName());
                                   }
                                   else
                                   {
-                                      processor.setStatusMessage ("Could not install the expansion pack.");
+                                      safeThis->processor.setStatusMessage ("Could not install the expansion pack.");
                                   }
                               });
 }
@@ -1052,6 +1097,14 @@ void PhrazeAudioProcessorEditor::checkSoundbankState()
 
     if (! bank.soundbankExists())
     {
+        // A previous "Continue Empty" dismissal is remembered,
+        // so this does not re-appear on every editor open when
+        // the user dismissed it with Esc.
+        if (processor.getProperties() != nullptr
+            && processor.getProperties()->getValue ("soundbankPromptDismissed") == "1")
+            return;
+
+        juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
         juce::AlertWindow::showAsync (
             juce::MessageBoxOptions()
                 .withIconType (juce::MessageBoxIconType::WarningIcon)
@@ -1060,12 +1113,26 @@ void PhrazeAudioProcessorEditor::checkSoundbankState()
                 .withButton ("Locate Soundbank Folder...", 1)
                 .withButton ("Use Default Folder", 2)
                 .withButton ("Continue Empty", 0),
-            [this] (int result)
+            [safeThis] (int result)
             {
+                if (safeThis == nullptr)
+                    return;
                 if (result == 1)
-                    locateSoundbank();
+                    safeThis->locateSoundbank();
                 else if (result == 2)
-                    processor.getSoundbank().setSoundbankPath (processor.getSoundbank().getSoundbankPath());
+                    safeThis->processor.getSoundbank().setSoundbankPath (safeThis->processor.getSoundbank().getSoundbankPath());
+                else
+                {
+                    // Dismissed (Continue Empty / Esc): remember
+                    // it so this prompt does not re-appear on
+                    // every editor open. Locating a soundbank
+                    // later clears it.
+                    if (safeThis->processor.getProperties() != nullptr)
+                    {
+                        safeThis->processor.getProperties()->setValue ("soundbankPromptDismissed", "1");
+                        safeThis->processor.getProperties()->saveIfNeeded();
+                    }
+                }
             });
         return;
     }
@@ -1073,6 +1140,7 @@ void PhrazeAudioProcessorEditor::checkSoundbankState()
     if (processor.getProperties() != nullptr
         && processor.getProperties()->getValue ("soundbankPath").isEmpty())
     {
+        juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
         juce::AlertWindow::showAsync (
             juce::MessageBoxOptions()
                 .withIconType (juce::MessageBoxIconType::QuestionIcon)
@@ -1080,16 +1148,18 @@ void PhrazeAudioProcessorEditor::checkSoundbankState()
                 .withMessage ("Presets and vocal samples live in a soundbank folder. You can keep it on an external drive to save space on your system drive.")
                 .withButton ("Use Default Folder", 1)
                 .withButton ("Choose Folder...", 2),
-            [this] (int result)
+            [safeThis] (int result)
             {
+                if (safeThis == nullptr)
+                    return;
                 if (result == 2)
                 {
-                    locateSoundbank();
+                    safeThis->locateSoundbank();
                 }
                 else
                 {
                     // Store the default explicitly so this is asked once.
-                    processor.getSoundbank().setSoundbankPath (processor.getSoundbank().getSoundbankPath());
+                    safeThis->processor.getSoundbank().setSoundbankPath (safeThis->processor.getSoundbank().getSoundbankPath());
                 }
             });
     }

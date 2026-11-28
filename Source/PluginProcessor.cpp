@@ -4,6 +4,24 @@
 //======================================================================
 // Helpers
 
+// FNV-1a 64-bit hash, as a hex string. Used as a content hash
+// for the embedded sample (juce_cryptography, which has MD5, is
+// not linked into this build). It only needs to detect a
+// different or corrupt sample, not to resist an attacker.
+static juce::String fnv1aHashHex (const void* data, size_t size)
+{
+    const auto* bytes = static_cast<const uint8_t*> (data);
+    uint64_t hash = 14695981039346656037ULL;
+    for (size_t i = 0; i < size; ++i)
+    {
+        hash ^= bytes[i];
+        hash *= 1099511628211ULL;
+    }
+    char buf[17];
+    std::snprintf (buf, sizeof (buf), "%016llx", (unsigned long long) hash);
+    return juce::String (buf);
+}
+
 static float dbToGain (float db)
 {
     return db <= -59.9f ? 0.0f : juce::Decibels::decibelsToGain (db);
@@ -89,14 +107,19 @@ PhrazeAudioProcessor::PhrazeAudioProcessor()
     voiceSettings.mode        = (int) *apvts.getRawParameterValue ("mode");
     currentKey.store ((int) *apvts.getRawParameterValue ("key"));
 
-    // Restore MIDI Learn bindings.
+    // Restore MIDI Learn bindings (message thread, before the
+    // audio thread can run). The bindings are lock-free atomic
+    // parameter indices; the audio thread reads them without
+    // locking (see handleController).
+    for (auto& index : ccParamIndex)
+        index.store (-1);
     if (properties != nullptr)
     {
         for (int cc = 0; cc < 128; ++cc)
         {
             const juce::String target = properties->getValue ("midiLearnCC" + juce::String (cc));
             if (target.isNotEmpty())
-                ccMap[cc] = target;
+                ccParamIndex[(size_t) cc].store (parameterIndexForId (target));
         }
     }
 
@@ -253,25 +276,45 @@ void PhrazeAudioProcessor::parameterChanged (const juce::String& parameterID, fl
     else if (parameterID == "formant")   voiceSettings.formant = newValue;
     else if (parameterID == "mode")
     {
+        // Only the mode itself is updated here. The mode's best
+        // Attack/Release defaults + Glide 0 are applied ONLY from
+        // the UI mode buttons (applyModeDefaults), never from this
+        // listener — otherwise a preset load (applyPreset sets
+        // mode), a project reload (replaceState sets mode after
+        // attack), or host automation of mode would clobber the
+        // preset's and the user's own attack/release/glide.
         voiceSettings.mode = (int) newValue;
-        // Best defaults for the new mode, so the user gets the
-        // best experience for that mode immediately: the
-        // Attack/Release knobs jump to the mode's defaults
-        // (Chop 2/120 ms, Chord 5/300 ms, Note 80/500 ms) and
-        // Glide goes to 0. The knobs are attached to the
-        // parameters, so setting the values moves them. This
-        // works from the faceplate buttons, the TrimView mode
-        // selector, and host automation. (Setting a different
-        // parameter from here is safe: those handlers only update
-        // atomics, and "mode" itself is not set again, so there
-        // is no recursion.)
-        float attackMs = 2.0f, releaseMs = 120.0f;
-        Phraze::modeDefaultAttackRelease ((Phraze::Mode) (int) newValue, attackMs, releaseMs);
-        setParameterValue ("attack", attackMs);
-        setParameterValue ("release", releaseMs);
-        setParameterValue ("glide", 0.0f);
     }
     else if (parameterID == "key")       currentKey.store ((int) newValue);
+}
+
+// Called ONLY by the editor's Mode buttons. Sets the mode and
+// applies that mode's best Attack/Release defaults + Glide 0,
+// so the user gets the best experience for that mode
+// immediately. The knobs are attached to the parameters, so
+// setting the values moves them. This is deliberately NOT done
+// in parameterChanged for "mode": a preset load, a project
+// reload, or host automation of mode must not clobber the
+// preset's or the user's own values.
+void PhrazeAudioProcessor::applyModeDefaults (int modeIndex)
+{
+    modeIndex = juce::jlimit (0, 2, modeIndex);
+    setChoiceParameter ("mode", modeIndex);
+    float attackMs = 2.0f, releaseMs = 120.0f;
+    Phraze::modeDefaultAttackRelease ((Phraze::Mode) modeIndex, attackMs, releaseMs);
+    setParameterValue ("attack", attackMs);
+    setParameterValue ("release", releaseMs);
+    setParameterValue ("glide", 0.0f);
+}
+
+int PhrazeAudioProcessor::parameterIndexForId (const juce::String& id) const
+{
+    const auto& params = getParameters();
+    for (int i = 0; i < params.size(); ++i)
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (params[i]))
+            if (ranged->getParameterID() == id)
+                return i;
+    return -1;
 }
 
 //======================================================================
@@ -289,9 +332,15 @@ void PhrazeAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     reverb.prepare (juce::dsp::ProcessSpec { sampleRate, (uint32_t) samplesPerBlock, 2 });
     reverb.reset();
 
-    delayBuffer.setSize (2, (int) (sampleRate * 2.0) + 1024, false, false, true);
+    // The delay buffer covers 4 beats at the 20 BPM floor: 4 beats
+    // * 60 s / 20 BPM = 12 s. The old 2 s buffer only fit 1/1 at
+    // 120 BPM; below that (and for 1/2 dotted below 90 BPM) the
+    // time was silently clamped.
+    delayBuffer.setSize (2, (int) (sampleRate * 12.0) + 1024, false, false, true);
     delayBuffer.clear();
     delayWritePos = 0;
+    smoothedDelaySamples = 0.0;
+    delayWasActive = false;
 
     masterLowpass.prepare (juce::dsp::ProcessSpec { sampleRate, (uint32_t) samplesPerBlock, 2 });
     masterLowpass.reset();
@@ -335,6 +384,11 @@ void PhrazeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                 bpm.store (*bpmValue);
         }
     }
+
+    // Trim-view preview commands (start/stop enqueued on the
+    // message thread) are applied on the audio thread, before
+    // any rendering.
+    preview.processCommands();
 
     // Split the MIDI: vocal-zone notes (12-95) go to the synths
     // (with chord tones in Chord mode), scale-locked. GUI-keyboard
@@ -398,29 +452,60 @@ void PhrazeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // Delay send: the voice bus through a tempo-synced feedback
     // delay, mixed back at the Delay Mix level. Active only when
     // the master Effects power AND the Delay power are both on.
+    // The delay time is smoothed (~20 ms time constant) and the
+    // read is fractionally interpolated, so changing the time or
+    // the tempo does not click. Feedback is capped at 95% (100%
+    // would ring forever). When the delay is bypassed the buffer
+    // is cleared, so toggling it back on does not replay stale
+    // audio.
     const bool delayOn = *apvts.getRawParameterValue ("delayOn") > 0.5f;
-    if (effectsOn && delayOn)
+    const bool delayActive = effectsOn && delayOn;
+    const double targetDelaySamples = getDelaySeconds() * currentSampleRate;
+    const double smoothCoeff = 1.0 - std::exp (-(double) numSamples / (0.02 * currentSampleRate));
+    if (smoothedDelaySamples <= 0.0)
+        smoothedDelaySamples = targetDelaySamples;
+    else
+        smoothedDelaySamples += (targetDelaySamples - smoothedDelaySamples) * smoothCoeff;
+
+    if (! delayActive)
     {
-        const double delaySec = getDelaySeconds();
+        if (delayWasActive)
+        {
+            delayBuffer.clear();
+            delayWritePos = 0;
+            smoothedDelaySamples = targetDelaySamples;
+        }
+        delayWasActive = false;
+    }
+    else
+    {
+        delayWasActive = true;
         const int delaySize = delayBuffer.getNumSamples();
-        const int delaySamples = (int) juce::jlimit (1.0, (double) delaySize - 1,
-                                                     delaySec * currentSampleRate);
-        const float feedback = *apvts.getRawParameterValue ("delayFeedback") / 100.0f;
+        const float feedback = juce::jmin (0.95f,
+            *apvts.getRawParameterValue ("delayFeedback") / 100.0f);
         const float mix = *apvts.getRawParameterValue ("delayMix") / 100.0f;
 
+        float* line0 = delayBuffer.getWritePointer (0);
+        float* line1 = delayBuffer.getWritePointer (1);
         int writePos = delayWritePos;
         for (int i = 0; i < numSamples; ++i)
         {
-            const int readPos = (writePos - delaySamples + delaySize) % delaySize;
-            for (int ch = 0; ch < 2; ++ch)
-            {
-                float* line = delayBuffer.getWritePointer (ch);
-                const float delayed = line[readPos];
-                const float input = voiceBuffer.getSample (ch, i);
-                line[writePos] = input + delayed * feedback;
-                buffer.addSample (ch, i, delayed * mix);
-            }
-            writePos = (writePos + 1) % delaySize;
+            double readPosF = (double) writePos - smoothedDelaySamples;
+            while (readPosF < 0.0)
+                readPosF += (double) delaySize;
+            const int r0 = (int) readPosF;
+            const int r1 = (r0 + 1) % delaySize;
+            const float frac = (float) (readPosF - (double) r0);
+            const float d0 = line0[r0] * (1.0f - frac) + line0[r1] * frac;
+            const float d1 = line1[r0] * (1.0f - frac) + line1[r1] * frac;
+            const float in0 = voiceBuffer.getSample (0, i);
+            const float in1 = voiceBuffer.getSample (1, i);
+            line0[writePos] = in0 + d0 * feedback;
+            line1[writePos] = in1 + d1 * feedback;
+            buffer.addSample (0, i, d0 * mix);
+            buffer.addSample (1, i, d1 * mix);
+            if (++writePos >= delaySize)
+                writePos = 0;
         }
         delayWritePos = writePos;
     }
@@ -453,7 +538,7 @@ void PhrazeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     currentPanRight = targetRight;
 
     // Trim-view preview, mixed in after the master chain.
-    if (preview.active)
+    if (preview.isActive())
     {
         previewBuffer.setSize (2, numSamples, false, false, true);
         previewBuffer.clear();
@@ -548,8 +633,7 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
                 voiceSynth.allNotesOff (channel, false);
                 drySynth.allNotesOff (channel, false);
             }
-            activeNotesLow.store (0);
-            activeNotesHigh.store (0);
+            clearNoteCounts();
             activeChords.clear();
         }
     }
@@ -579,9 +663,7 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
                 if (! ScaleLock::isNoteInScale (note, currentKey.load(), getCurrentScale()))
                     continue;
 
-                const uint64_t bit = 1ULL << (note % 64);
-                if (note < 64) activeNotesLow.fetch_or (bit);
-                else           activeNotesHigh.fetch_or (bit);
+                incrementNoteCount (note);
 
                 synthMidi.addEvent (message, samplePosition);
 
@@ -593,9 +675,7 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
                     {
                         synthMidi.addEvent (juce::MidiMessage::noteOn (
                             channel, tone, message.getFloatVelocity()), samplePosition);
-                        const uint64_t toneBit = 1ULL << (tone % 64);
-                        if (tone < 64) activeNotesLow.fetch_or (toneBit);
-                        else           activeNotesHigh.fetch_or (toneBit);
+                        incrementNoteCount (tone);
                     }
                 }
             }
@@ -606,9 +686,7 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
             const int note = message.getNoteNumber();
             if (note >= 12 && note <= 95)
             {
-                const uint64_t bit = 1ULL << (note % 64);
-                if (note < 64) activeNotesLow.fetch_and (~bit);
-                else           activeNotesHigh.fetch_and (~bit);
+                decrementNoteCount (note);
 
                 synthMidi.addEvent (message, samplePosition);
 
@@ -620,24 +698,37 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
                         synthMidi.addEvent (juce::MidiMessage::noteOff (
                             message.getChannel(), tone, message.getFloatVelocity()),
                             samplePosition);
-                        const uint64_t toneBit = 1ULL << (tone % 64);
-                        if (tone < 64) activeNotesLow.fetch_and (~toneBit);
-                        else           activeNotesHigh.fetch_and (~toneBit);
+                        decrementNoteCount (tone);
                     }
                     activeChords.erase (it);
                 }
             }
         }
+        else if (message.isAllNotesOff() || message.isAllSoundOff())
+        {
+            // Tested BEFORE isController(): isController() is true
+            // for every CC, including CC 123 (All Notes Off) and
+            // CC 120 (All Sound Off), so this branch used to be
+            // dead code and a host panic / transport stop left
+            // stuck notes. All Notes Off releases every voice
+            // (the synths handle the message with a tail); All
+            // Sound Off silences everything immediately.
+            const int channel = message.getChannel();
+            if (message.isAllSoundOff())
+            {
+                voiceSynth.allNotesOff (channel, false);
+                drySynth.allNotesOff (channel, false);
+            }
+            else
+            {
+                synthMidi.addEvent (message, samplePosition);
+            }
+            clearNoteCounts();
+            activeChords.clear();
+        }
         else if (message.isController())
         {
             handleController (message);
-        }
-        else if (message.isAllNotesOff() || message.isAllSoundOff())
-        {
-            synthMidi.addEvent (message, samplePosition);
-            activeNotesLow.store (0);
-            activeNotesHigh.store (0);
-            activeChords.clear();
         }
     }
 }
@@ -682,41 +773,97 @@ std::vector<int> PhrazeAudioProcessor::chordTonesFor (int midiNote) const
     return tones;
 }
 
+void PhrazeAudioProcessor::incrementNoteCount (int note)
+{
+    if (note < 0 || note > 127)
+        return;
+    auto& count = activeNoteCounts[(size_t) note];
+    if (count.load() < 255)
+        count.fetch_add (1);
+}
+
+void PhrazeAudioProcessor::decrementNoteCount (int note)
+{
+    if (note < 0 || note > 127)
+        return;
+    auto& count = activeNoteCounts[(size_t) note];
+    // Guard against underflow: a note-off can arrive for a note
+    // whose count was already cleared by the choke or by All
+    // Notes Off. Only the audio thread mutates the counts, so
+    // this load-then-subtract cannot race with another writer.
+    if (count.load() > 0)
+        count.fetch_sub (1);
+}
+
+void PhrazeAudioProcessor::clearNoteCounts()
+{
+    for (auto& count : activeNoteCounts)
+        count.store (0);
+}
+
 void PhrazeAudioProcessor::handleController (const juce::MidiMessage& message)
 {
     const int cc = message.getControllerNumber();
     const float normalised = (float) message.getControllerValue() / 127.0f;
 
-    if (midiLearnArmed.load() && midiLearnTarget.isNotEmpty())
+    if (midiLearnArmed.load())
     {
+        // Learning: only enqueue the CC number. The binding, the
+        // file I/O and the status text happen on the message
+        // thread in processMidiLearnQueue(). No lock, no file I/O
+        // and no String work on the audio thread.
+        int start1 = 0, start2 = 0, blockSize1 = 0, blockSize2 = 0;
+        learnFifo.prepareToWrite (1, start1, blockSize1, start2, blockSize2);
+        if (blockSize1 > 0)
         {
-            const juce::ScopedLock lock (ccMapLock);
-            ccMap[cc] = midiLearnTarget;
+            learnQueue[start1] = cc;
+            learnFifo.finishedWrite (1);
         }
-        if (properties != nullptr)
-        {
-            properties->setValue ("midiLearnCC" + juce::String (cc), midiLearnTarget);
-            properties->saveIfNeeded();
-        }
-        setStatusMessage ("MIDI Learn: CC " + juce::String (cc) + " controls " + midiLearnTarget);
-        midiLearnArmed.store (false);
-        midiLearnTarget.clear();
+        // (If the queue is full the CC is dropped; the user just
+        // moves the controller again.)
         return;
     }
 
-    juce::String paramId;
+    // A bound CC drives its parameter. The binding is a lock-free
+    // atomic index into the parameter list, so this read needs no
+    // lock.
+    const int paramIndex = (cc >= 0 && cc < 128) ? ccParamIndex[(size_t) cc].load() : -1;
+    if (paramIndex >= 0)
     {
-        const juce::ScopedLock lock (ccMapLock);
-        auto it = ccMap.find (cc);
-        if (it != ccMap.end())
-            paramId = it->second;
+        const auto& params = getParameters();
+        if (paramIndex < params.size())
+            params[paramIndex]->setValueNotifyingHost (normalised);
     }
+}
 
-    if (paramId.isNotEmpty())
+void PhrazeAudioProcessor::processMidiLearnQueue()
+{
+    // Message thread only (called by the editor timer). Binds the
+    // first queued CC while learning is armed, then drains the
+    // rest. All persistence and status text happens here.
+    int start1 = 0, start2 = 0, blockSize1 = 0, blockSize2 = 0;
+    learnFifo.prepareToRead (learnFifo.getNumReady(), start1, blockSize1, start2, blockSize2);
+    auto processOne = [this] (int cc)
     {
-        if (auto* param = apvts.getParameter (paramId))
-            param->setValueNotifyingHost (normalised);
-    }
+        if (! midiLearnArmed.load() || midiLearnTarget.isEmpty())
+            return;
+        const int index = parameterIndexForId (midiLearnTarget);
+        if (index >= 0 && cc >= 0 && cc < 128)
+        {
+            ccParamIndex[(size_t) cc].store (index);
+            if (properties != nullptr)
+            {
+                properties->setValue ("midiLearnCC" + juce::String (cc), midiLearnTarget);
+                properties->saveIfNeeded();
+            }
+            setStatusMessage ("MIDI Learn: CC " + juce::String (cc) + " controls " + midiLearnTarget);
+        }
+        midiLearnArmed.store (false);
+        midiLearnTarget.clear();
+    };
+    for (int i = 0; i < blockSize1; ++i) processOne (learnQueue[start1 + i]);
+    for (int i = 0; i < blockSize2; ++i) processOne (learnQueue[start2 + i]);
+    learnFifo.finishedRead (blockSize1 + blockSize2);
 }
 
 ScaleLock::Scale PhrazeAudioProcessor::getCurrentScale() const
@@ -753,6 +900,23 @@ void PhrazeAudioProcessor::setActiveSound (std::shared_ptr<const juce::AudioBuff
                                            double sampleRate, int rootNote,
                                            double trimStartSec, double trimEndSec)
 {
+    // Record the effective trim (clamped to the buffer, the same
+    // clamping PhrazeSound applies) and the sample, under the
+    // state lock, so getStateInformation can snapshot them from
+    // any thread. The synth swap below uses the `buffer`
+    // parameter, not the members, so it runs outside the lock.
+    const double lengthSec = (buffer != nullptr && buffer->getNumSamples() > 0)
+        ? (double) buffer->getNumSamples() / sampleRate : 0.0;
+    {
+        const juce::ScopedLock lock (stateLock);
+        activeSample = buffer;
+        activeSampleRate = sampleRate;
+        activeTrimStartSec = juce::jlimit (0.0, lengthSec, trimStartSec);
+        activeTrimEndSec = trimEndSec > 0.0 ? juce::jlimit (0.0, lengthSec, trimEndSec) : lengthSec;
+        if (activeTrimEndSec <= activeTrimStartSec)
+            activeTrimEndSec = lengthSec;
+    }
+
     // Stop the audio callback while the sounds are swapped, so no
     // voice can render from a deleted sound.
     suspendProcessing (true);
@@ -764,8 +928,6 @@ void PhrazeAudioProcessor::setActiveSound (std::shared_ptr<const juce::AudioBuff
     voiceSynth.clearSounds();
     drySynth.clearSounds();
 
-    activeSample = buffer;
-    activeSampleRate = sampleRate;
     voiceSettings.rootNote.store (rootNote);
 
     if (buffer != nullptr && buffer->getNumSamples() > 0)
@@ -798,8 +960,18 @@ void PhrazeAudioProcessor::setChoiceParameter (const juce::String& id, int index
 
 void PhrazeAudioProcessor::applyPreset (const Phraze::Preset& preset)
 {
-    currentPreset = preset;
+    {
+        const juce::ScopedLock lock (stateLock);
+        currentPreset = preset;
+        if (const auto* entry = presets.getCurrentEntry())
+            currentPresetFilePath = entry->file.getFullPathName();
+    }
 
+    // Mode FIRST, then the preset's own attack/release/glide.
+    // The mode parameter listener no longer resets them, but
+    // ordering mode first keeps the intent explicit: the preset's
+    // values win over the mode defaults.
+    setChoiceParameter ("mode", (int) preset.mode);
     setParameterValue ("attack", preset.attackMs);
     setParameterValue ("release", preset.releaseMs);
     setParameterValue ("pitch", preset.pitchSt);
@@ -823,7 +995,6 @@ void PhrazeAudioProcessor::applyPreset (const Phraze::Preset& preset)
     setParameterValue ("gain", preset.gainDb);
     setParameterValue ("pan", preset.pan);
     setParameterValue ("tune", preset.tune);
-    setChoiceParameter ("mode", (int) preset.mode);
     setChoiceParameter ("key", preset.key);
     setChoiceParameter ("scale", (int) preset.scale);
 
@@ -869,12 +1040,20 @@ void PhrazeAudioProcessor::loadPresetAtIndex (int index)
         return;
 
     presets.selectPresetByFile (presets.getEntries()[(size_t) index].file);
+    {
+        const juce::ScopedLock lock (stateLock);
+        currentPresetFilePath = presets.getEntries()[(size_t) index].file.getFullPathName();
+    }
     applyPreset (preset);
 }
 
 Phraze::Preset PhrazeAudioProcessor::getCurrentPreset() const
 {
-    Phraze::Preset preset = currentPreset;
+    Phraze::Preset preset;
+    {
+        const juce::ScopedLock lock (stateLock);
+        preset = currentPreset;
+    }
 
     // The live knob values win over the stored preset values.
     preset.attackMs    = *apvts.getRawParameterValue ("attack");
@@ -921,8 +1100,11 @@ void PhrazeAudioProcessor::loadLibrarySample (const juce::File& file)
     auto buffer = std::make_shared<const juce::AudioBuffer<float>> (std::move (load.buffer));
     setActiveSound (buffer, load.sourceSampleRate, rootNote, 0.0, load.lengthSec);
 
-    currentPreset.sample = "samples/" + file.getFileName();
-    currentPreset.rootNote = rootNote;
+    {
+        const juce::ScopedLock lock (stateLock);
+        currentPreset.sample = "samples/" + file.getFileName();
+        currentPreset.rootNote = rootNote;
+    }
     setStatusMessage ("Loaded " + file.getFileName());
 }
 
@@ -978,6 +1160,10 @@ bool PhrazeAudioProcessor::finishImport (double trimStartSec, double trimEndSec,
         setStatusMessage ("Could not save the preset.");
         return false;
     }
+    {
+        const juce::ScopedLock lock (stateLock);
+        currentPresetFilePath = presetFile.getFullPathName();
+    }
 
     applyPreset (preset);
     setStatusMessage ("Imported " + sampleName);
@@ -988,13 +1174,67 @@ bool PhrazeAudioProcessor::finishImport (double trimStartSec, double trimEndSec,
 
 //======================================================================
 // State
+//
+// The project is self-contained: the trimmed sample is embedded in
+// the state as a 24-bit WAV (base64 in the XML — JUCE encodes
+// binary ValueTree properties that way), with its sample rate,
+// root note, trim, and an MD5 hash. Moving the project to another
+// machine, or moving the soundbank, still loads the sample. The
+// preset file path and name are kept as a fallback for states
+// saved before embedding existed.
+// getStateInformation may be called off the message thread, so
+// the snapshot (preset, preset file, sample, trim) is copied
+// under stateLock; the WAV encoding happens outside the lock
+// from the copied shared_ptr.
 
 void PhrazeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
+    std::shared_ptr<const juce::AudioBuffer<float>> sample;
+    double sampleRate = 44100.0;
+    double trimStartSec = 0.0, trimEndSec = 0.0;
+    juce::String presetFile, presetName;
+    {
+        const juce::ScopedLock lock (stateLock);
+        sample = activeSample;
+        sampleRate = activeSampleRate;
+        trimStartSec = activeTrimStartSec;
+        trimEndSec = activeTrimEndSec;
+        presetFile = currentPresetFilePath;
+        presetName = currentPreset.name;
+    }
+
     auto state = apvts.copyState();
-    if (const auto* entry = presets.getCurrentEntry())
-        state.setProperty ("presetFile", entry->file.getFullPathName(), nullptr);
-    state.setProperty ("presetName", currentPreset.name, nullptr);
+    if (presetFile.isNotEmpty())
+        state.setProperty ("presetFile", presetFile, nullptr);
+    state.setProperty ("presetName", presetName, nullptr);
+
+    if (sample != nullptr && sample->getNumSamples() > 0)
+    {
+        // Embed the trimmed sample as a 24-bit WAV.
+        juce::MemoryBlock wavBlock;
+        juce::WavAudioFormat wavFormat;
+        std::unique_ptr<juce::OutputStream> stream =
+            std::make_unique<juce::MemoryOutputStream> (wavBlock, false);
+        std::unique_ptr<juce::AudioFormatWriter> writer (
+            wavFormat.createWriterFor (stream, juce::AudioFormatWriterOptions()
+                .withSampleRate (sampleRate)
+                .withNumChannels (sample->getNumChannels())
+                .withBitsPerSample (24)));
+        if (writer != nullptr)
+        {
+            writer->writeFromAudioSampleBuffer (*sample, 0, sample->getNumSamples());
+            writer.reset(); // flush into wavBlock before hashing
+            state.setProperty ("sampleWav",
+                               juce::var (wavBlock.getData(), wavBlock.getSize()), nullptr);
+            state.setProperty ("sampleHash",
+                               fnv1aHashHex (wavBlock.getData(), wavBlock.getSize()),
+                               nullptr);
+            state.setProperty ("sampleRate", sampleRate, nullptr);
+            state.setProperty ("sampleRootNote", voiceSettings.rootNote.load(), nullptr);
+            state.setProperty ("sampleTrimStartSec", trimStartSec, nullptr);
+            state.setProperty ("sampleTrimEndSec", trimEndSec, nullptr);
+        }
+    }
 
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     copyXmlToBinary (*xml, destData);
@@ -1013,9 +1253,11 @@ void PhrazeAudioProcessor::setStateInformation (const void* data, int sizeInByte
     const juce::String presetFile = state.getProperty ("presetFile", "").toString();
     const juce::String presetName = state.getProperty ("presetName", "").toString();
 
-    // Load the preset first (its sample and its settings), then
-    // restore the stored parameter values on top, so knob tweaks
-    // made after loading the preset survive a save/reopen.
+    // Load the preset first (its settings), then restore the
+    // stored parameter values on top, so knob tweaks made after
+    // loading the preset survive a save/reopen. The mode
+    // parameter listener no longer resets attack/release/glide,
+    // so the order here cannot clobber them.
     presets.rescan();
     int index = -1;
     if (presetFile.isNotEmpty())
@@ -1035,6 +1277,59 @@ void PhrazeAudioProcessor::setStateInformation (const void* data, int sizeInByte
         loadPresetAtIndex (index);
 
     apvts.replaceState (state);
+
+    // The embedded sample, when present and valid, overrides
+    // whatever the preset loaded from the soundbank — this is
+    // what makes the project self-contained. It is applied after
+    // the preset load and the parameter restore, so it is never
+    // overwritten by a soundbank lookup. (The var is held in a
+    // local: getProperty returns a temporary, and getBinaryData
+    // points into it — using it directly would dangle.)
+    const juce::var sampleWavVar = state.getProperty ("sampleWav", juce::var());
+    if (auto* wavData = sampleWavVar.getBinaryData())
+    {
+        if (wavData->getSize() > 0)
+        {
+            const juce::String storedHash = state.getProperty ("sampleHash", "").toString();
+            const juce::String actualHash = fnv1aHashHex (wavData->getData(),
+                                                          wavData->getSize());
+            if (storedHash.isEmpty() || storedHash == actualHash)
+            {
+                juce::WavAudioFormat wavFormat;
+                // The reader takes ownership of the stream (its
+                // destructor deletes it), so it must be
+                // heap-allocated; true means it is also deleted if
+                // opening fails.
+                std::unique_ptr<juce::AudioFormatReader> reader (
+                    wavFormat.createReaderFor (
+                        new juce::MemoryInputStream (*wavData, false), true));
+                if (reader != nullptr && reader->lengthInSamples > 0)
+                {
+                    auto buffer = std::make_shared<juce::AudioBuffer<float>> (
+                        (int) reader->numChannels, (int) reader->lengthInSamples);
+                    reader->read (buffer.get(), 0, (int) reader->lengthInSamples, 0, true, true);
+                    const int rootNote = (int) state.getProperty ("sampleRootNote", 60);
+                    const double trimStart = (double) state.getProperty ("sampleTrimStartSec", 0.0);
+                    const double trimEnd = (double) state.getProperty ("sampleTrimEndSec", 0.0);
+                    setActiveSound (buffer, reader->sampleRate, rootNote, trimStart, trimEnd);
+                    {
+                        const juce::ScopedLock lock (stateLock);
+                        currentPreset.rootNote = rootNote;
+                        currentPreset.trimStartSec = trimStart;
+                        currentPreset.trimEndSec = trimEnd;
+                        if (presetName.isNotEmpty())
+                            currentPreset.name = presetName;
+                    }
+                    setStatusMessage ("Ready");
+                    return;
+                }
+            }
+            // Hash mismatch or undecodable: fall through to the
+            // preset's soundbank sample (already loaded above),
+            // rather than loading a wrong or corrupt sample.
+            setStatusMessage ("Embedded sample failed its check — using the soundbank sample.");
+        }
+    }
 }
 
 //======================================================================
@@ -1044,11 +1339,19 @@ void PhrazeAudioProcessor::setMidiLearnArmed (bool armed)
 {
     midiLearnArmed.store (armed);
     if (! armed)
+    {
         midiLearnTarget.clear();
+        // Drop any CCs queued while armed; they are stale now.
+        int start1 = 0, start2 = 0, blockSize1 = 0, blockSize2 = 0;
+        learnFifo.prepareToRead (learnFifo.getNumReady(), start1, blockSize1, start2, blockSize2);
+        learnFifo.finishedRead (blockSize1 + blockSize2);
+    }
 }
 
 void PhrazeAudioProcessor::setMidiLearnTarget (const juce::String& parameterID)
 {
+    // Message thread only (the editor's mouseDown). The audio
+    // thread never reads this — it only enqueues CC numbers.
     midiLearnTarget = parameterID;
 }
 
@@ -1059,10 +1362,8 @@ juce::String PhrazeAudioProcessor::getMidiLearnTarget() const
 
 void PhrazeAudioProcessor::clearMidiLearnBindings()
 {
-    {
-        const juce::ScopedLock lock (ccMapLock);
-        ccMap.clear();
-    }
+    for (auto& index : ccParamIndex)
+        index.store (-1);
     if (properties != nullptr)
     {
         for (int cc = 0; cc < 128; ++cc)
@@ -1086,13 +1387,9 @@ void PhrazeAudioProcessor::setStatusMessage (const juce::String& message)
 std::set<int> PhrazeAudioProcessor::getActiveNotesSnapshot() const
 {
     std::set<int> notes;
-    const uint64_t low = activeNotesLow.load();
-    const uint64_t high = activeNotesHigh.load();
-    for (int i = 0; i < 64; ++i)
-    {
-        if ((low >> i) & 1ULL)  notes.insert (i);
-        if ((high >> i) & 1ULL) notes.insert (i + 64);
-    }
+    for (int i = 0; i < 128; ++i)
+        if (activeNoteCounts[(size_t) i].load() > 0)
+            notes.insert (i);
     return notes;
 }
 
@@ -1122,6 +1419,15 @@ PhrazeAudioProcessor::PreviewPlayer::PreviewPlayer()
     settings.releaseMs = 120.0f;
     settings.glideMs = 0.0f;
     settings.formant = 0.0f;
+    for (auto& count : commands)
+        count = Command();
+    for (auto*& sound : retired)
+        sound = nullptr;
+}
+
+PhrazeAudioProcessor::PreviewPlayer::~PreviewPlayer()
+{
+    drainRetiredSounds();
 }
 
 void PhrazeAudioProcessor::PreviewPlayer::setSampleRate (double newRate)
@@ -1129,27 +1435,122 @@ void PhrazeAudioProcessor::PreviewPlayer::setSampleRate (double newRate)
     voice.setCurrentPlaybackSampleRate (newRate);
 }
 
+// Message thread: enqueue a start command. The buffer is copied
+// into a shared_ptr here (a user action, not the audio thread);
+// the audio thread takes ownership when it applies the command.
 void PhrazeAudioProcessor::PreviewPlayer::start (const juce::AudioBuffer<float>& buffer,
                                                  double sampleRate, double startSec,
                                                  double endSec, int rootNote, Phraze::Mode mode)
 {
-    stop();
-    settings.mode = (int) mode; // the voice's time cap follows the TrimView mode
-    auto shared = std::make_shared<const juce::AudioBuffer<float>> (buffer);
-    sound = std::make_unique<PhrazeSound> (shared, sampleRate, rootNote, startSec, endSec);
-    settings.rootNote = rootNote;
-    voice.startNote (60, 0.9f, sound.get(), 0);
+    drainRetiredSounds();
+    int start1 = 0, start2 = 0, blockSize1 = 0, blockSize2 = 0;
+    commandFifo.prepareToWrite (1, start1, blockSize1, start2, blockSize2);
+    if (blockSize1 > 0)
+    {
+        Command& cmd = commands[start1];
+        cmd.start = true;
+        cmd.buffer = std::make_shared<const juce::AudioBuffer<float>> (buffer);
+        cmd.sampleRate = sampleRate;
+        cmd.startSec = startSec;
+        cmd.endSec = endSec;
+        cmd.rootNote = rootNote;
+        cmd.mode = mode;
+        commandFifo.finishedWrite (1);
+    }
+    // (If the queue is full the start is dropped; the audio
+    // thread drains it every block, so this should not happen.)
+}
+
+// Message thread: enqueue a stop command.
+void PhrazeAudioProcessor::PreviewPlayer::stop()
+{
+    drainRetiredSounds();
+    int start1 = 0, start2 = 0, blockSize1 = 0, blockSize2 = 0;
+    commandFifo.prepareToWrite (1, start1, blockSize1, start2, blockSize2);
+    if (blockSize1 > 0)
+    {
+        commands[start1] = Command(); // start = false
+        commandFifo.finishedWrite (1);
+    }
+}
+
+// Message thread: delete sounds the audio thread retired. Called
+// from start/stop and the destructor.
+void PhrazeAudioProcessor::PreviewPlayer::drainRetiredSounds()
+{
+    int start1 = 0, start2 = 0, blockSize1 = 0, blockSize2 = 0;
+    retireFifo.prepareToRead (retireFifo.getNumReady(), start1, blockSize1, start2, blockSize2);
+    for (int i = 0; i < blockSize1; ++i) { delete retired[start1 + i]; retired[start1 + i] = nullptr; }
+    for (int i = 0; i < blockSize2; ++i) { delete retired[start2 + i]; retired[start2 + i] = nullptr; }
+    retireFifo.finishedRead (blockSize1 + blockSize2);
+}
+
+// Audio thread: apply every pending command, in order.
+void PhrazeAudioProcessor::PreviewPlayer::processCommands()
+{
+    int start1 = 0, start2 = 0, blockSize1 = 0, blockSize2 = 0;
+    commandFifo.prepareToRead (commandFifo.getNumReady(), start1, blockSize1, start2, blockSize2);
+    for (int i = 0; i < blockSize1; ++i)
+    {
+        const Command& cmd = commands[start1 + i];
+        if (cmd.start) applyStart (cmd); else applyStop();
+    }
+    for (int i = 0; i < blockSize2; ++i)
+    {
+        const Command& cmd = commands[start2 + i];
+        if (cmd.start) applyStart (cmd); else applyStop();
+    }
+    commandFifo.finishedRead (blockSize1 + blockSize2);
+}
+
+// Audio thread: move the current sound to the retire queue (the
+// message thread deletes it) instead of freeing it here.
+void PhrazeAudioProcessor::PreviewPlayer::retireSound()
+{
+    if (sound == nullptr)
+        return;
+    int start1 = 0, start2 = 0, blockSize1 = 0, blockSize2 = 0;
+    retireFifo.prepareToWrite (1, start1, blockSize1, start2, blockSize2);
+    if (blockSize1 > 0)
+    {
+        retired[start1] = sound.release();
+        retireFifo.finishedWrite (1);
+    }
+    else
+    {
+        // Retire queue full (should not happen — the message
+        // thread drains it on every start/stop): fall back to
+        // freeing here rather than leaking.
+        sound.reset();
+    }
+}
+
+// Audio thread.
+void PhrazeAudioProcessor::PreviewPlayer::applyStart (const Command& cmd)
+{
+    voice.stopNote (0.0f, false);
+    retireSound();
+    settings.mode = (int) cmd.mode; // the voice's time cap follows the TrimView mode
+    settings.rootNote = cmd.rootNote;
+    sound = std::make_unique<PhrazeSound> (cmd.buffer, cmd.sampleRate,
+                                           cmd.rootNote, cmd.startSec, cmd.endSec);
+    // Play the sample's ROOT note, not a fixed note 60: playing
+    // 60 for a sample rooted at C2 would preview it 24 semitones
+    // up. At the root note the rate is 1.0 and the preview sounds
+    // like the sample itself.
+    voice.startNote (cmd.rootNote, 0.9f, sound.get(), 0);
     active = true;
 }
 
-void PhrazeAudioProcessor::PreviewPlayer::stop()
+// Audio thread.
+void PhrazeAudioProcessor::PreviewPlayer::applyStop()
 {
     if (active)
     {
         voice.stopNote (0.0f, false);
         active = false;
     }
-    sound.reset();
+    retireSound();
 }
 
 void PhrazeAudioProcessor::PreviewPlayer::render (juce::AudioBuffer<float>& output, int numSamples)
@@ -1169,7 +1570,7 @@ void PhrazeAudioProcessor::PreviewPlayer::render (juce::AudioBuffer<float>& outp
     if (! voice.isPlaying())
     {
         active = false;
-        sound.reset();
+        retireSound();
     }
 }
 

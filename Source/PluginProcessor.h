@@ -23,11 +23,11 @@
 //   voice bus -> Delay  (send) -> Delay mix
 //   sum -> master lowpass (filterCutoff) -> gain -> pan -> out
 //
-// The Mix Dry default is -inf (SPEC.md §7.2): the main vocal
-// path is "Voice"; "Dry" blends in the raw, unfiltered sample
-// and "Reverb" is the reverb return level. That reading of the
-// three sliders is documented here because the spec does not
-// spell out their signal flow.
+// The Mix Dry default is 0.0 dB (changed 2026-11-28): the main
+// vocal path is "Voice"; "Dry" blends in the raw, unfiltered
+// sample and "Reverb" is the reverb return level. That reading
+// of the three sliders is documented here because the spec does
+// not spell out their signal flow.
 class PhrazeAudioProcessor : public juce::AudioProcessor,
                              public juce::AudioProcessorValueTreeState::Listener
 {
@@ -78,6 +78,15 @@ public:
     void applyPreset (const Phraze::Preset& preset);
     void loadPresetAtIndex (int index);
     Phraze::Preset getCurrentPreset() const;
+
+    // Called ONLY by the editor's Mode buttons (not by the mode
+    // parameter listener): sets the mode and applies that mode's
+    // best Attack/Release defaults + Glide 0. The mode parameter
+    // itself deliberately does NOT reset attack/release/glide —
+    // otherwise a preset load, a project reload, or host
+    // automation of mode would clobber the preset's and the
+    // user's own values.
+    void applyModeDefaults (int modeIndex);
 
     // Load a library file as the active sample (clicking a file in
     // the Vocal Library). The file is already a trimmed chop in
@@ -132,6 +141,11 @@ public:
     void setMidiLearnTarget (const juce::String& parameterID);
     juce::String getMidiLearnTarget() const;
     void clearMidiLearnBindings();
+    // Drains the MIDI-learn event queue (called on the message
+    // thread by the editor timer). The audio thread only enqueues
+    // CC numbers here; all binding, file I/O and status text
+    // happen on the message thread.
+    void processMidiLearnQueue();
 
     // Properties file (per-machine settings: soundbank path, MIDI
     // learn bindings, last preset).
@@ -163,6 +177,11 @@ private:
     juce::dsp::Reverb reverb;
     juce::AudioBuffer<float> delayBuffer;
     int delayWritePos = 0;
+    // Smoothed delay time (in samples), so changing the delay
+    // time or the tempo does not click. Tracks the target with a
+    // ~20 ms time constant; the read is fractionally interpolated.
+    double smoothedDelaySamples = 0.0;
+    bool delayWasActive = false;
     juce::dsp::IIR::Filter<float> masterLowpass; // one filter, per-channel state inside
     float lastCutoffHz = -1.0f;
 
@@ -190,31 +209,87 @@ private:
     // Chord tracking: root note -> the chord tones it triggered.
     std::map<int, std::vector<int>> activeChords;
 
-    // Active notes as two 64-bit bitmasks (lock-free, audio thread).
-    std::atomic<uint64_t> activeNotesLow { 0 };
-    std::atomic<uint64_t> activeNotesHigh { 0 };
+    // Active notes as per-note reference counts (audio thread
+    // writes, message thread reads for the keyboard highlight).
+    // A bitmask was wrong here: two chords sharing a tone (e.g.
+    // C {60,64,67} and E {64,67,71} share 67) cleared the shared
+    // tone when the first chord was released, even though the
+    // second chord still held it. With counts, a tone is only
+    // cleared when its count reaches zero.
+    std::array<std::atomic<uint8_t>, 128> activeNoteCounts;
+    void incrementNoteCount (int note);
+    void decrementNoteCount (int note);
+    void clearNoteCounts();
 
-    // MIDI Learn.
+    // MIDI Learn (lock-free: the audio thread never locks and
+    // never does file I/O).
+    //  - ccParamIndex[cc] is the index into apvts.getParameters()
+    //    of the parameter that CC controls, or -1 when unbound.
+    //    Written only on the message thread, read lock-free on
+    //    the audio thread.
+    //  - The learn queue carries CC numbers from the audio thread
+    //    to the message thread; processMidiLearnQueue() (called
+    //    by the editor timer) does the binding, persistence and
+    //    status text. midiLearnTarget is message-thread only.
     std::atomic<bool> midiLearnArmed { false };
     juce::String midiLearnTarget;
-    juce::CriticalSection ccMapLock;
-    std::map<int, juce::String> ccMap; // CC number -> parameter ID
+    std::array<std::atomic<int>, 128> ccParamIndex;
+    juce::AbstractFifo learnFifo { 32 };
+    int learnQueue[32] = {};
+    int parameterIndexForId (const juce::String& id) const;
 
-    // Preview (Trim view).
+    // Preview (Trim view). The preview voice and its sound live
+    // on the AUDIO thread only. The message thread (TrimView Play
+    // / Stop) only enqueues a command into a lock-free queue;
+    // processPreviewCommands() (called at the top of
+    // processBlock) applies it. That fixes the old data race,
+    // where startPreview/stopPreview mutated a plain PhrazeVoice
+    // and reset() the sound while the audio thread rendered it
+    // (use-after-free), and `active` was a non-atomic bool.
+    // A sound the audio thread drops is retired into a return
+    // queue and deleted on the MESSAGE thread (drained by
+    // startPreview/stopPreview and the destructor), so no heap
+    // free happens on the audio thread either.
     struct PreviewPlayer
     {
         PreviewPlayer();
+        ~PreviewPlayer();
+        void setSampleRate (double newRate);
+        // Message thread: enqueue a start/stop command.
         void start (const juce::AudioBuffer<float>& buffer, double sampleRate,
                     double startSec, double endSec, int rootNote,
                     Phraze::Mode mode = Phraze::Mode::Chop);
         void stop();
-        void setSampleRate (double newRate);
+        // Message thread: delete sounds the audio thread retired.
+        void drainRetiredSounds();
+        // Audio thread: apply pending commands, then render.
+        void processCommands();
         void render (juce::AudioBuffer<float>& output, int numSamples);
+        bool isActive() const { return active; }
+
+        struct Command
+        {
+            bool start = false;
+            std::shared_ptr<const juce::AudioBuffer<float>> buffer;
+            double sampleRate = 44100.0;
+            double startSec = 0.0, endSec = 0.0;
+            int rootNote = 60;
+            Phraze::Mode mode = Phraze::Mode::Chop;
+        };
 
         VoiceSettings settings;
         PhrazeVoice voice;
         std::unique_ptr<PhrazeSound> sound;
-        bool active = false;
+        bool active = false; // audio thread only
+
+    private:
+        void applyStart (const Command& cmd);
+        void applyStop();
+        void retireSound();
+        juce::AbstractFifo commandFifo { 8 };
+        Command commands[8];
+        juce::AbstractFifo retireFifo { 32 };
+        PhrazeSound* retired[32] = {};
     };
     PreviewPlayer preview;
 
@@ -224,7 +299,20 @@ private:
 
     // The preset currently loaded (sample, root, trim, mode). The
     // live knob values come from the APVTS, not from here.
+    // Guarded by stateLock: getStateInformation may be called off
+    // the message thread, while applyPreset writes this from the
+    // message thread.
     Phraze::Preset currentPreset;
+    juce::String currentPresetFilePath; // the file the preset came from
+    mutable juce::CriticalSection stateLock;
+
+    // The active sample's effective trim (seconds, clamped to the
+    // buffer — the same clamping PhrazeSound applies). Guarded by
+    // stateLock; written by setActiveSound, read by
+    // getStateInformation so the embedded sample round-trips
+    // with its trim.
+    double activeTrimStartSec = 0.0;
+    double activeTrimEndSec = 0.0;
 
     std::unique_ptr<juce::PropertiesFile> properties;
     SoundbankManager soundbank;
