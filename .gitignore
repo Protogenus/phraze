@@ -10,3 +10,10 @@ third_party/
 ui-screenshot*.png
 .vs/
 *.user
+
+# Factory preset pack audio + generated presets (built by
+# tools/build_presets_pack.py from presets.zip; ~200 MB).
+# The manifest.json is committed as the index; the audio and the
+# generated preset JSONs are not.
+Presets/*
+!Presets/manifest.json

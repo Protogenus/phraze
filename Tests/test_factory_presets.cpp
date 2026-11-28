@@ -1,0 +1,249 @@
+// Factory preset pack tests (tools/build_presets_pack.py).
+//
+// Two parts:
+//  1. Inline JSON in the exact schema the builder emits — always runs.
+//     Proves a generated preset parses, carries its mode/root/key/scale,
+//     and applies to a processor without error.
+//  2. Pack validation — runs only when the generated pack is present
+//     (Presets/manifest.json found by searching up from the working
+//     directory). For every entry it parses the preset JSON with the
+//     real Preset::fromJson, checks the fields match the manifest, and
+//     confirms the sample file exists. When the pack is absent (e.g.
+//     CI, where the ~200 MB of audio is not checked in) it prints a
+//     skip note and passes — the pack is validated locally, not faked.
+#include <JuceHeader.h>
+#include <cstdio>
+#include "test_harness.h"
+#include "../Source/Preset.h"
+#include "../Source/PluginProcessor.h"
+
+static void checkFactoryPresetJson()
+{
+    // A Note preset with a key/scale, as the builder emits it.
+    const char* noteJson = R"JSON({
+      "version": 1,
+      "name": "Choir In D Minor",
+      "mode": "Note",
+      "sample": "samples/Choir In D Minor.wav",
+      "rootNote": 60,
+      "tune": 0.0,
+      "attackMs": 80.0,
+      "releaseMs": 500.0,
+      "gainDb": 0.0,
+      "pan": 0.0,
+      "glideMs": 0.0,
+      "key": "D",
+      "scale": "Minor",
+      "pitchSt": 0.0,
+      "transposeSt": 0.0,
+      "formant": 0.0,
+      "mix": {"dryDb": 0.0, "voiceDb": 0.0, "reverbDb": 0.0},
+      "reverb": {"type": "Hall", "mix": 0.5, "size": 0.6, "damping": 0.5, "width": 1.0},
+      "delay": {"time": "1/4 Dotted", "mix": 0.25, "feedback": 0.35},
+      "effectsOn": true, "reverbOn": true, "delayOn": true,
+      "melodyOn": false, "melodyPattern": "",
+      "trimStartSec": 0.0, "trimEndSec": 0.0
+    })JSON";
+
+    Phraze::Preset p;
+    CHECK (Phraze::Preset::fromJson (noteJson, p));
+    CHECK (p.name == "Choir In D Minor");
+    CHECK (p.mode == Phraze::Mode::Note);
+    CHECK (p.sample == "samples/Choir In D Minor.wav");
+    CHECK (p.rootNote == 60);
+    CHECK (p.key == 2); // D
+    CHECK (p.scale == ScaleLock::Scale::Minor);
+    CHECK_NEAR (p.attackMs, 80.0, 1e-6);
+    CHECK_NEAR (p.releaseMs, 500.0, 1e-6);
+    CHECK_NEAR (p.trimStartSec, 0.0, 1e-9);
+    CHECK_NEAR (p.trimEndSec, 0.0, 1e-9);
+
+    // A Chop preset: short file, no key token, default C / Chromatic.
+    const char* chopJson = R"JSON({
+      "version": 1,
+      "name": "Trance Female Vox Ahh",
+      "mode": "Chop",
+      "sample": "samples/Trance Female Vox Ahh.wav",
+      "rootNote": 60,
+      "tune": 0.0,
+      "attackMs": 2.0,
+      "releaseMs": 120.0,
+      "gainDb": 0.0,
+      "pan": 0.0,
+      "glideMs": 0.0,
+      "key": "C",
+      "scale": "Chromatic",
+      "pitchSt": 0.0,
+      "transposeSt": 0.0,
+      "formant": 0.0,
+      "mix": {"dryDb": 0.0, "voiceDb": 0.0, "reverbDb": 0.0},
+      "reverb": {"type": "Hall", "mix": 0.5, "size": 0.6, "damping": 0.5, "width": 1.0},
+      "delay": {"time": "1/4 Dotted", "mix": 0.25, "feedback": 0.35},
+      "effectsOn": true, "reverbOn": true, "delayOn": true,
+      "melodyOn": false, "melodyPattern": "",
+      "trimStartSec": 0.0, "trimEndSec": 0.0
+    })JSON";
+
+    Phraze::Preset c;
+    CHECK (Phraze::Preset::fromJson (chopJson, c));
+    CHECK (c.mode == Phraze::Mode::Chop);
+    CHECK (c.key == 0);
+    CHECK (c.scale == ScaleLock::Scale::Chromatic);
+    CHECK_NEAR (c.attackMs, 2.0, 1e-6);
+    CHECK_NEAR (c.releaseMs, 120.0, 1e-6);
+
+    // Round-trip: the struct writes the same schema back.
+    Phraze::Preset back;
+    CHECK (Phraze::Preset::fromJson (p.toJson(), back));
+    CHECK (back.name == p.name);
+    CHECK (back.mode == p.mode);
+    CHECK (back.key == p.key);
+    CHECK (back.scale == p.scale);
+    CHECK (back.sample == p.sample);
+}
+
+// Search upward from the working directory for Presets/manifest.json.
+static juce::File findPackManifest()
+{
+    juce::File dir = juce::File::getCurrentWorkingDirectory();
+    for (int i = 0; i < 6 && dir != juce::File(); ++i)
+    {
+        const juce::File candidate = dir.getChildFile ("Presets")
+                                        .getChildFile ("manifest.json");
+        if (candidate.existsAsFile())
+            return candidate;
+        dir = dir.getParentDirectory();
+    }
+    return {};
+}
+
+static void checkFactoryPackOnDisk()
+{
+    const juce::File manifestFile = findPackManifest();
+    if (! manifestFile.existsAsFile())
+    {
+        std::printf ("factory presets: pack not present (Presets/manifest.json not found) — skipped\n");
+        return;
+    }
+
+    const juce::var manifest = juce::JSON::parse (manifestFile);
+    CHECK (manifest.isObject());
+    auto* obj = manifest.getDynamicObject();
+    CHECK (obj != nullptr);
+    const juce::var presets = obj->getProperty ("presets");
+    CHECK (presets.isArray());
+    const auto* arr = presets.getArray();
+    CHECK (arr != nullptr);
+    CHECK (! arr->isEmpty());
+
+    const juce::File packRoot = manifestFile.getParentDirectory();
+    int checked = 0;
+    for (const auto& entry : *arr)
+    {
+        CHECK (entry.isObject());
+        auto* e = entry.getDynamicObject();
+        CHECK (e != nullptr);
+        const juce::String title = e->getProperty ("title").toString();
+        const juce::String category = e->getProperty ("category").toString();
+        const juce::String presetFile = e->getProperty ("presetFile").toString();
+        const juce::String sampleFile = e->getProperty ("sampleFile").toString();
+        const juce::String mode = e->getProperty ("mode").toString();
+        const int rootNote = (int) e->getProperty ("rootNote");
+        const juce::String key = e->getProperty ("key").toString();
+        const juce::String scale = e->getProperty ("scale").toString();
+
+        const juce::File jsonFile = packRoot.getChildFile ("expansions")
+                                            .getChildFile (category)
+                                            .getChildFile ("presets")
+                                            .getChildFile (presetFile);
+        CHECK (jsonFile.existsAsFile());
+
+        Phraze::Preset p;
+        CHECK (Phraze::Preset::fromJson (jsonFile.loadFileAsString(), p));
+        CHECK (p.name == title);
+        CHECK (p.mode == Phraze::modeFromString (mode));
+        CHECK (p.rootNote == rootNote);
+        CHECK (p.sample == "samples/" + sampleFile);
+        CHECK (p.key >= 0 && p.key < 12);
+        CHECK (p.scale == ScaleLock::scaleFromString (scale));
+        CHECK (p.trimStartSec == 0.0);
+        CHECK (p.trimEndSec == 0.0);
+
+        const juce::File sample = packRoot.getChildFile ("expansions")
+                                          .getChildFile (category)
+                                          .getChildFile ("samples")
+                                          .getChildFile (sampleFile);
+        CHECK (sample.existsAsFile());
+        CHECK (sample.getSize() > 0);
+        ++checked;
+    }
+
+    std::printf ("factory presets: validated %d presets from the pack\n", checked);
+    CHECK (checked == (int) arr->size());
+
+    // End-to-end: load two real pack presets (one Note, one Chop)
+    // through the manager (so the current entry is set and the
+    // sample resolves relative to the preset file), apply them, and
+    // confirm they render audio. The pack root acts as the soundbank
+    // root (it holds expansions/).
+    const juce::File packRootDir = packRoot;
+    juce::String notePresetFile, chopPresetFile;
+    for (const auto& entry : *arr)
+    {
+        auto* e = entry.getDynamicObject();
+        if (e == nullptr)
+            continue;
+        if (e->getProperty ("mode").toString() == "Note" && notePresetFile.isEmpty())
+            notePresetFile = e->getProperty ("category").toString() + "/presets/"
+                           + e->getProperty ("presetFile").toString();
+        if (e->getProperty ("mode").toString() == "Chop" && chopPresetFile.isEmpty())
+            chopPresetFile = e->getProperty ("category").toString() + "/presets/"
+                           + e->getProperty ("presetFile").toString();
+    }
+    CHECK (notePresetFile.isNotEmpty());
+    CHECK (chopPresetFile.isNotEmpty());
+
+    for (const auto& rel : { notePresetFile, chopPresetFile })
+    {
+        const juce::File jsonFile = packRootDir.getChildFile ("expansions")
+                                               .getChildFile (rel);
+        CHECK (jsonFile.existsAsFile());
+        PhrazeAudioProcessor proc;
+        proc.getSoundbank().setSoundbankPath (packRootDir);
+        proc.getPresets().rescan();
+        const int index = proc.getPresets().selectPresetByFile (jsonFile);
+        CHECK (index >= 0);
+        proc.prepareToPlay (44100.0, 512);
+        proc.loadPresetAtIndex (index);
+        CHECK (proc.getActiveSample() != nullptr);
+        // Hold the note and render ~0.7 s, tracking the loudest block.
+        // Some shipped samples start with leading silence (the first
+        // Note preset is silent for ~0.5 s), and short Chop samples
+        // end before 0.7 s, so a single window can miss the audio
+        // entirely. The max over all blocks is robust to both.
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.9f), 0);
+        juce::MidiBuffer empty;
+        juce::AudioBuffer<float> buffer (2, 512);
+        double maxRms = 0.0;
+        for (int block = 0; block < 60; ++block)
+        {
+            buffer.clear();
+            proc.processBlock (buffer, block == 0 ? midi : empty);
+            double sum = 0.0;
+            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                for (int i = 0; i < buffer.getNumSamples(); ++i)
+                    sum += (double) buffer.getSample (ch, i) * buffer.getSample (ch, i);
+            maxRms = std::max (maxRms, std::sqrt (sum / (buffer.getNumChannels() * buffer.getNumSamples())));
+        }
+        CHECK (maxRms > 0.001);
+        proc.releaseResources();
+    }
+    std::printf ("factory presets: 2 pack presets loaded and rendered audio\n");
+}
+
+void runFactoryPresetTests()
+{
+    checkFactoryPresetJson();
+    checkFactoryPackOnDisk();
+}

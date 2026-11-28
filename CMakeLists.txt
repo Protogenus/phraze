@@ -140,6 +140,7 @@ add_executable (PhrazeTests
     Tests/test_preset_json.cpp
     Tests/test_plugin_render.cpp
     Tests/test_melody.cpp
+    Tests/test_factory_presets.cpp
     Tests/test_harness.h
 )
 

@@ -11,6 +11,7 @@ void runPresetJsonTests();
 void runPluginRenderTests();
 void runUtf8StringTests();
 void runMelodyTests();
+void runFactoryPresetTests();
 
 int main()
 {
@@ -22,6 +23,7 @@ int main()
     runPresetJsonTests();
     runPluginRenderTests();
     runMelodyTests();
+    runFactoryPresetTests();
 
     const int failures = phrazeTestFailures();
     if (failures == 0)
