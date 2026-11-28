@@ -17,8 +17,14 @@
 //    the first 2 s after the first sample above -40 dBFS.
 //  - Trim handles are restricted by mode: Chop 2 s, Chord 4 s,
 //    Note 10 s, minimum 0.1 s in every mode.
-//  - Only the trimmed region is stored in the soundbank.
-//  - 5 ms fades in/out on the trimmed region (SPEC.md §5.1).
+//  - The FULL file is stored in the soundbank (up to the 60 s /
+//    100 MB cap); the trim is a region on it (trimStartSec /
+//    trimEndSec in the preset), set by the Trim view at import
+//    and movable later from the main waveform's handles. The
+//    stored file is never cut down to the trim.
+//  - The voice fades 5 ms out at the trim end (the ADSR attack
+//    covers the start), so a chop cut mid-waveform does not
+//    click — the fades are live, not baked into the stored file.
 //  - Root note comes from the filename (e.g. Ah-C3.wav -> C3),
 //    otherwise the root-note picker, default C3 (MIDI 60).
 //    Pitch is NEVER guessed from audio analysis in v1.

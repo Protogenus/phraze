@@ -126,19 +126,31 @@ strip above the waveform.
     Chromatic mode. It is enabled for Major and Minor.
 - Waveform Display (below the strip, fills the rest of the
   panel):
-  - Shows the active (trimmed) sample's waveform, drawn in the
+  - Shows the FULL imported sample's waveform, drawn in the
     violet accent (#a855f7) on the dark panel background
     (#0d0c14), with a centre line in the panel border colour.
     Same palette, fonts, and rounded-corner style as the rest
     of the faceplate.
+  - The trim region (the part that plays) is highlighted; the
+    rest of the track is dimmed. The region has draggable
+    handles at its start and end (violet bars with white grip
+    dots, as in the Trim dialog): dragging a handle resizes the
+    region, and dragging inside the region (away from the
+    handles) moves the whole region to a new spot in the track.
+    The region is clamped to the current mode's max (Chop 2 s,
+    Chord 4 s, Note 10 s, minimum 0.1 s) and to the file.
+    Releasing a drag saves the preset with the new trim.
   - A white playback position line moves across the waveform
-    while a note is playing; hidden when nothing is playing.
+    while a note is playing (a fraction of the full sample, so
+    it moves inside the trim region); hidden when nothing is
+    playing.
   - When no sample is loaded, shows the muted placeholder
     text "No vocal loaded — import a file" centred in the
     display.
-  - The active sample IS the trimmed region (SPEC.md §5.1.1:
-    only the trimmed region is stored), so the whole waveform
-    shown is the part that plays.
+  - The stored sample is the full imported file (SPEC.md
+    §5.1.1); the trim is a region on it. Old presets whose
+    stored sample is already a trimmed region simply show that
+    region as their full sample.
 - The keyboard has no keyswitch zone (removed 2026-11-28): every
   key from C0 up is a vocal slice, and the scale lock (Major /
   Minor) filters the GUI keyboard and MIDI input. The Key is set
@@ -288,6 +300,11 @@ Shown when an imported file is longer than 2 s. Compact dialog
 (760×480): title with filename, a Mode row (Chop / Chord / Note
 radio buttons), Play and Stop buttons, the waveform with
 start/end handles, an info line, and Use this chop / Cancel.
+
+The dialog sets the INITIAL trim region on the full sample
+(which is stored whole in the soundbank); it does not cut the
+audio. The main waveform's handles can move the region
+afterwards.
 
 - Switching mode sets the selection to the new mode's max length
   (Chop 2 s, Chord 4 s, Note 10 s; minimum 0.1 s), anchored at

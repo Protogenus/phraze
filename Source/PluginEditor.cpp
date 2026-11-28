@@ -132,6 +132,17 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     addAndMakeVisible (scaleLabel);
     addAndMakeVisible (scaleBox);
     addAndMakeVisible (waveformDisplay);
+    // Trim handles on the waveform: dragging a handle (or the
+    // region itself) moves the playable region live — the next
+    // note plays the new region — and releasing the drag saves
+    // the preset with the new trim, so the region survives a
+    // preset change and a project reload.
+    waveformDisplay.onTrimChanged = [this] (double startSec, double endSec, bool committed)
+    {
+        processor.setTrimRegion (startSec, endSec);
+        if (committed)
+            saveCurrentPreset();
+    };
 
     // ---- Transpose / Formant -----------------------------------------
     auto stepTranspose = [this] (int delta)
@@ -718,9 +729,12 @@ void PhrazeAudioProcessorEditor::timerCallback()
     }
 
     // Waveform: the active sample (setSample is a no-op when the
-    // sample has not changed) and the playback position. Both
-    // repaint only on a real change.
+    // sample has not changed), the mode the trim clamps against,
+    // the trim region, and the playback position. All repaint
+    // only on a real change.
     waveformDisplay.setSample (processor.getActiveSample(), processor.getActiveSampleRate());
+    waveformDisplay.setMode ((Phraze::Mode) mode);
+    waveformDisplay.setTrim (processor.getTrimStartSec(), processor.getTrimEndSec());
     waveformDisplay.setPlaybackFraction (processor.getPlaybackFraction());
 
     updateReadouts();

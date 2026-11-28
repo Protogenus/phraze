@@ -22,8 +22,13 @@ struct VoiceSettings
 };
 
 // PhrazeSound — one imported sample, shared by every voice.
-// The buffer is the trimmed region only (SPEC.md §5.1.1); the
-// original long file is never stored. Applies to the vocal zone
+// The buffer is the FULL imported file (up to the 60 s import
+// cap); the playable region is the trim (trimStartSec /
+// trimEndSec in the preset), which the main waveform's handles
+// can move anywhere in the file. The trim is atomic, so the
+// message thread (a waveform drag, a mode switch) can move it
+// while the audio thread is reading it — the buffer itself never
+// changes after construction. Applies to the vocal zone
 // (MIDI 12-95). The Key is set via the dropdown only; there is
 // no keyswitch zone.
 class PhrazeSound : public juce::SynthesiserSound
@@ -36,15 +41,30 @@ public:
           sourceSampleRate (sourceSampleRate),
           rootNote (rootNote)
     {
+        setTrim (trimStartSec, trimEndSec);
+    }
+
+    // Move the playable region (seconds, trimEnd 0 = to the end
+    // of the sample). Clamped to the buffer. Safe to call from
+    // the message thread while voices are rendering: the trim is
+    // atomic, and a playing voice stops at the new end on its
+    // next block while a new note starts at the new start.
+    void setTrim (double trimStartSec, double trimEndSec)
+    {
         const double lengthSec = sample != nullptr
             ? (double) sample->getNumSamples() / sourceSampleRate : 0.0;
-        trimStartSamples = (int) std::llround (juce::jlimit (0.0, lengthSec, trimStartSec) * sourceSampleRate);
-        trimEndSamples = (int) std::llround (juce::jlimit (0.0, lengthSec,
-                                                           trimEndSec > 0.0 ? trimEndSec : lengthSec)
-                                            * sourceSampleRate);
-        if (trimEndSamples <= trimStartSamples)
-            trimEndSamples = sample != nullptr ? sample->getNumSamples() : 0;
+        const int start = (int) std::llround (juce::jlimit (0.0, lengthSec, trimStartSec) * sourceSampleRate);
+        int end = (int) std::llround (juce::jlimit (0.0, lengthSec,
+                                                    trimEndSec > 0.0 ? trimEndSec : lengthSec)
+                                     * sourceSampleRate);
+        if (end <= start)
+            end = sample != nullptr ? sample->getNumSamples() : 0;
+        trimStartSamples.store (start);
+        trimEndSamples.store (end);
     }
+
+    int getTrimStartSamples() const { return trimStartSamples.load(); }
+    int getTrimEndSamples() const { return trimEndSamples.load(); }
 
     bool appliesToNote (int midiNoteNumber) override
     {
@@ -56,8 +76,8 @@ public:
     std::shared_ptr<const juce::AudioBuffer<float>> sample;
     double sourceSampleRate = 44100.0;
     int rootNote = 60;
-    int trimStartSamples = 0;
-    int trimEndSamples = 0;
+    std::atomic<int> trimStartSamples { 0 };
+    std::atomic<int> trimEndSamples { 0 };
 };
 
 // PhrazeVoice — one voice of the sampler. Plain varispeed
@@ -92,9 +112,12 @@ public:
     void setCurrentPlaybackSampleRate (double newRate) override;
 
     // Playback position for the editor's waveform display: the
-    // fraction of the trimmed sample played (0.0-1.0), or -1 when
-    // this voice is not playing. Written on the audio thread,
-    // read on the message thread (atomic, so it is safe).
+    // fraction of the FULL sample played (0.0-1.0), or -1 when
+    // this voice is not playing. The waveform shows the whole
+    // file with the trim region highlighted, so the position is
+    // relative to the file, not the trim — the line moves inside
+    // the trim region while a note plays. Written on the audio
+    // thread, read on the message thread (atomic, so it is safe).
     float getPlayheadFraction() const { return playheadFraction.load(); }
     bool isPlaying() const { return playheadFraction.load() >= 0.0f; }
 

@@ -91,17 +91,38 @@ public:
     void applyModeDefaults (int modeIndex);
 
     // Load a library file as the active sample (clicking a file in
-    // the Vocal Library). The file is already a trimmed chop in
-    // samples/; it becomes the active sample for the current
-    // preset, with its root note from the filename when present.
+    // the Vocal Library). The file becomes the active sample for
+    // the current preset, with its root note from the filename
+    // when present. The whole file plays (trim 0 to end); the
+    // waveform's handles can narrow it down afterwards.
     void loadLibrarySample (const juce::File& file);
 
     // Import flow (driven by the editor):
     //  beginImport loads the file and reports whether a trim step
-    //  is needed; finishImport writes the trimmed sample into the
-    //  soundbank, creates the preset and loads it.
+    //  is needed; finishImport writes the FULL sample into the
+    //  soundbank, creates the preset (with the trim region) and
+    //  loads it. The trim is a region on the stored file, not an
+    //  extracted cut, so the main waveform's handles can move it
+    //  later.
     SampleImporter::LoadResult beginImport (const juce::File& file);
     bool finishImport (double trimStartSec, double trimEndSec, Phraze::Mode mode);
+
+    // Set the playable trim region of the active sample (message
+    // thread — the main waveform's trim handles). Clamps to the
+    // file and to the current mode's max (minimum 0.1 s), updates
+    // the live sounds without interrupting playback (the sounds'
+    // trim is atomic: a playing voice stops at the new end, a new
+    // note starts at the new start), and records the region in
+    // the current preset, so it is saved with the preset and
+    // embedded in the DAW state. The sample itself is unchanged —
+    // the full imported file stays loaded, so the region can move
+    // anywhere in it.
+    void setTrimRegion (double trimStartSec, double trimEndSec);
+    // The active trim, in seconds. The end is resolved: a stored
+    // trimEnd of 0 (= to the end of the sample) is returned as
+    // the sample length.
+    double getTrimStartSec() const;
+    double getTrimEndSec() const;
 
     bool hasSample() const { return activeSample != nullptr; }
     int getCurrentKey() const { return currentKey.load(); }
@@ -112,8 +133,9 @@ public:
     double getActiveSampleRate() const { return activeSampleRate; }
 
     // Playback position for the waveform display: the fraction of
-    // the trimmed sample the currently playing voice has reached
-    // (0.0-1.0), or -1 if no voice is playing.
+    // the FULL sample the currently playing voice has reached
+    // (0.0-1.0), or -1 if no voice is playing. The waveform shows
+    // the whole file, so the line moves inside the trim region.
     double getPlaybackFraction() const;
 
     // Status text for the status bar.

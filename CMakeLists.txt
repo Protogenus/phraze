@@ -137,6 +137,7 @@ add_executable (PhrazeTests
     Tests/test_utf8_strings.cpp
     Tests/test_scale_lock.cpp
     Tests/test_trim_math.cpp
+    Tests/test_waveform_trim.cpp
     Tests/test_preset_json.cpp
     Tests/test_plugin_render.cpp
     Tests/test_melody.cpp

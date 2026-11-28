@@ -14,8 +14,10 @@
 // start, clamped to the file), so the handles visibly move.
 // Clicking and holding inside the selection (away from the
 // handles) and dragging moves the whole selection window to a new
-// spot in the sample. Only the trimmed region is stored in the
-// soundbank.
+// spot in the sample. The Trim view sets the INITIAL trim region
+// on the full sample (which is stored whole in the soundbank);
+// it does not cut the audio. The main waveform's handles can
+// move the region afterwards.
 class TrimView : public juce::Component
 {
 public:

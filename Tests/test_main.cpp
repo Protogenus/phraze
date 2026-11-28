@@ -7,6 +7,7 @@
 
 void runScaleLockTests();
 void runTrimMathTests();
+void runWaveformTrimTests();
 void runPresetJsonTests();
 void runPluginRenderTests();
 void runUtf8StringTests();
@@ -20,6 +21,7 @@ int main()
     runUtf8StringTests();
     runScaleLockTests();
     runTrimMathTests();
+    runWaveformTrimTests();
     runPresetJsonTests();
     runPluginRenderTests();
     runMelodyTests();

@@ -314,6 +314,19 @@ void PhrazeAudioProcessor::applyModeDefaults (int modeIndex)
     setParameterValue ("attack", attackMs);
     setParameterValue ("release", releaseMs);
     setParameterValue ("glide", 0.0f);
+    // The trim cannot outlive the new mode's max: shrink it from
+    // the end (the same clamp the Trim dialog applies on a mode
+    // switch). A Note trim of 8 s becomes 2 s in Chop. The mode
+    // is stored explicitly first, so the clamp uses the new mode
+    // even if the parameter listener has not run yet.
+    voiceSettings.mode.store (modeIndex);
+    double start = 0.0, end = 0.0;
+    {
+        const juce::ScopedLock lock (stateLock);
+        start = activeTrimStartSec;
+        end = activeTrimEndSec;
+    }
+    setTrimRegion (start, end);
 }
 
 int PhrazeAudioProcessor::parameterIndexForId (const juce::String& id) const
@@ -1143,6 +1156,57 @@ void PhrazeAudioProcessor::setActiveSound (std::shared_ptr<const juce::AudioBuff
     suspendProcessing (false);
 }
 
+void PhrazeAudioProcessor::setTrimRegion (double trimStartSec, double trimEndSec)
+{
+    double lengthSec = 0.0;
+    {
+        const juce::ScopedLock lock (stateLock);
+        if (activeSample != nullptr && activeSample->getNumSamples() > 0)
+            lengthSec = (double) activeSample->getNumSamples() / activeSampleRate;
+    }
+    if (lengthSec <= 0.0)
+        return;
+
+    // trimEnd 0 = to the end of the sample.
+    double start = trimStartSec, end = trimEndSec <= 0.0 ? lengthSec : trimEndSec;
+    const auto mode = static_cast<Phraze::Mode> (voiceSettings.mode.load());
+    SampleImporter::clampSelection (lengthSec, mode, start, end);
+
+    {
+        const juce::ScopedLock lock (stateLock);
+        activeTrimStartSec = start;
+        activeTrimEndSec = end;
+        // Keep the 0 = to end convention in the stored preset: a
+        // region running to the end of the file is stored as 0.
+        currentPreset.trimStartSec = start;
+        currentPreset.trimEndSec = end >= lengthSec ? 0.0 : end;
+    }
+
+    // Update the live sounds without stopping playback. The
+    // sounds' trim is atomic, so the audio thread picks the new
+    // region up on the next block: a playing voice stops at the
+    // new end, a new note starts at the new start. No
+    // suspendProcessing, no sound swap — the buffer is the same.
+    for (int i = 0; i < voiceSynth.getNumSounds(); ++i)
+        if (auto* s = dynamic_cast<PhrazeSound*> (voiceSynth.getSound (i).get()))
+            s->setTrim (start, end);
+    for (int i = 0; i < drySynth.getNumSounds(); ++i)
+        if (auto* s = dynamic_cast<PhrazeSound*> (drySynth.getSound (i).get()))
+            s->setTrim (start, end);
+}
+
+double PhrazeAudioProcessor::getTrimStartSec() const
+{
+    const juce::ScopedLock lock (stateLock);
+    return activeTrimStartSec;
+}
+
+double PhrazeAudioProcessor::getTrimEndSec() const
+{
+    const juce::ScopedLock lock (stateLock);
+    return activeTrimEndSec;
+}
+
 //======================================================================
 // Presets and import
 
@@ -1331,15 +1395,26 @@ bool PhrazeAudioProcessor::finishImport (double trimStartSec, double trimEndSec,
     if (! pendingImport.ok)
         return false;
 
-    auto region = SampleImporter::extractRegion (pendingImport.buffer,
-                                                 pendingImport.sourceSampleRate,
-                                                 trimStartSec, trimEndSec);
+    // The FULL file is stored in the soundbank (up to the 60 s /
+    // 100 MB cap, enforced at load). The trim is a region on it
+    // (trimStartSec/trimEndSec in the preset), not an extracted
+    // cut — the main waveform's handles let the user move the
+    // region around the full track later. The old code extracted
+    // the region here and stored only that, so a loaded sample
+    // could never be re-trimmed. The 5 ms fades the extracted
+    // region used to get are now applied live by the voice at
+    // the trim end (the ADSR attack covers the start).
+    const double lengthSec = pendingImport.lengthSec;
+    double start = trimStartSec, end = trimEndSec <= 0.0 ? lengthSec : trimEndSec;
+    SampleImporter::clampSelection (lengthSec, mode, start, end);
+    // Keep the 0 = to end convention in the stored preset.
+    const double storedEnd = end >= lengthSec ? 0.0 : end;
 
     const juce::String baseName = pendingImportFile.getFileNameWithoutExtension();
     const juce::String sampleName = soundbank.uniqueSampleFileName (
         juce::File::createLegalFileName (baseName) + ".wav");
     const juce::File sampleFile = soundbank.writeSampleWav (
-        sampleName, region, pendingImport.sourceSampleRate);
+        sampleName, pendingImport.buffer, pendingImport.sourceSampleRate);
 
     if (sampleFile == juce::File())
     {
@@ -1362,7 +1437,7 @@ bool PhrazeAudioProcessor::finishImport (double trimStartSec, double trimEndSec,
 
     Phraze::Preset preset = Phraze::Preset::forNewSample (
         presetName, "samples/" + sampleName, pendingImport.rootNote,
-        mode, trimStartSec, trimEndSec);
+        mode, start, storedEnd);
 
     const juce::File presetFile = presets.savePreset (preset, false);
     if (presetFile == juce::File())
@@ -1385,11 +1460,12 @@ bool PhrazeAudioProcessor::finishImport (double trimStartSec, double trimEndSec,
 //======================================================================
 // State
 //
-// The project is self-contained: the trimmed sample is embedded in
-// the state as a 24-bit WAV (base64 in the XML — JUCE encodes
-// binary ValueTree properties that way), with its sample rate,
-// root note, trim, and an MD5 hash. Moving the project to another
-// machine, or moving the soundbank, still loads the sample. The
+// The project is self-contained: the active sample (the full
+// imported file) is embedded in the state as a 24-bit WAV
+// (base64 in the XML — JUCE encodes binary ValueTree properties
+// that way), with its sample rate, root note, trim, and an MD5
+// hash. Moving the project to another machine, or moving the
+// soundbank, still loads the sample. The
 // preset file path and name are kept as a fallback for states
 // saved before embedding existed.
 // getStateInformation may be called off the message thread, so
@@ -1426,7 +1502,7 @@ void PhrazeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     if (sample != nullptr && sample->getNumSamples() > 0)
     {
-        // Embed the trimmed sample as a 24-bit WAV.
+        // Embed the active sample as a 24-bit WAV.
         juce::MemoryBlock wavBlock;
         juce::WavAudioFormat wavFormat;
         std::unique_ptr<juce::OutputStream> stream =

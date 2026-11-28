@@ -56,7 +56,7 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
 {
     const auto* phrazeSound = dynamic_cast<PhrazeSound*> (sound);
     if (phrazeSound == nullptr || phrazeSound->sample == nullptr
-        || phrazeSound->trimEndSamples <= phrazeSound->trimStartSamples)
+        || phrazeSound->getTrimEndSamples() <= phrazeSound->getTrimStartSamples())
     {
         clearCurrentNote();
         return;
@@ -76,7 +76,7 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
     velocity = newVelocity;
     noteIsOn = true;
     samplesPlayed = 0;
-    sourcePosition = (double) currentSound->trimStartSamples;
+    sourcePosition = (double) currentSound->getTrimStartSamples();
 
     const double target = getTargetRatio();
     if (settings.glideMs.load() > 0.0f && lastRatio > 0.0)
@@ -138,8 +138,17 @@ void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
 
     const auto& buffer = *currentSound->sample;
     const int numChannels = buffer.getNumChannels();
-    const int trimEnd = currentSound->trimEndSamples;
+    // Loaded once per block: the trim is atomic (the waveform can
+    // move it from the message thread), so a change mid-block
+    // takes effect on the next block.
+    const int trimEnd = currentSound->getTrimEndSamples();
     const int lastIndex = buffer.getNumSamples() - 1;
+    // 5 ms fade-out as the voice approaches the trim end, so a
+    // chop cut mid-waveform does not click. The trim region used
+    // to be baked into the stored sample with fades at both ends;
+    // the stored sample is now the full file, so the fade has to
+    // happen here. The start is covered by the ADSR attack.
+    const double endFadeSamples = 0.005 * currentSound->sourceSampleRate;
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -170,7 +179,10 @@ void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
         const int index2 = juce::jmin (index + 1, lastIndex);
 
         const float env = adsr.getNextSample();
-        const float gain = env * velocity;
+        const double remainingToTrimEnd = (double) trimEnd - sourcePosition;
+        const float endFade = remainingToTrimEnd < endFadeSamples
+            ? (float) juce::jlimit (0.0, 1.0, remainingToTrimEnd / endFadeSamples) : 1.0f;
+        const float gain = env * velocity * endFade;
 
         if (outputBuffer.getNumChannels() > 0)
         {
@@ -195,13 +207,14 @@ void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
 
     lastRatio = currentRatio;
 
-    // Playback position for the editor's waveform display.
-    if (currentSound != nullptr)
+    // Playback position for the editor's waveform display, as a
+    // fraction of the FULL sample (the waveform shows the whole
+    // file, so the line moves inside the trim region).
+    if (currentSound != nullptr && currentSound->sample != nullptr)
     {
-        const double span = (double) (currentSound->trimEndSamples - currentSound->trimStartSamples);
-        playheadFraction.store (span > 0.0
-            ? (float) juce::jlimit (0.0, 1.0,
-                (sourcePosition - (double) currentSound->trimStartSamples) / span)
+        const double total = (double) currentSound->sample->getNumSamples();
+        playheadFraction.store (total > 0.0
+            ? (float) juce::jlimit (0.0, 1.0, sourcePosition / total)
             : 0.0f);
     }
 
