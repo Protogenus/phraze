@@ -150,6 +150,8 @@ add_executable (PhrazeTests
     Tests/test_melody.cpp
     Tests/test_factory_presets.cpp
     Tests/test_keyboard_root_marker.cpp
+    Tests/test_detune_diag.cpp
+    Tests/test_font_diag.cpp
     Tests/test_harness.h
 )
 
