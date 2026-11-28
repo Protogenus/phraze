@@ -137,6 +137,38 @@ static void checkFactoryPackOnDisk()
     CHECK (! arr->isEmpty());
 
     const juce::File packRoot = manifestFile.getParentDirectory();
+
+    // The manifest itself is committed to the repo, but the ~200 MB
+    // of preset JSON + audio is NOT (it is gitignored). On CI the
+    // manifest is found yet the actual preset files are absent, so
+    // checking the manifest alone is not enough — the pack must be
+    // declared present only when the real preset files exist. Check
+    // the first entry's JSON file; if it is missing, the pack is
+    // absent and the whole on-disk validation is skipped.
+    const auto* firstArr = presets.getArray();
+    if (firstArr == nullptr || firstArr->isEmpty())
+    {
+        std::printf ("factory presets: pack manifest has no presets — skipped\n");
+        return;
+    }
+    {
+        auto* firstEntry = (*firstArr)[0].getDynamicObject();
+        if (firstEntry == nullptr)
+        {
+            std::printf ("factory presets: pack manifest entry unreadable — skipped\n");
+            return;
+        }
+        const juce::File firstJson = packRoot.getChildFile ("expansions")
+                                             .getChildFile (firstEntry->getProperty ("category").toString())
+                                             .getChildFile ("presets")
+                                             .getChildFile (firstEntry->getProperty ("presetFile").toString());
+        if (! firstJson.existsAsFile())
+        {
+            std::printf ("factory presets: pack files not checked in (manifest present, presets absent) — skipped\n");
+            return;
+        }
+    }
+
     int checked = 0;
     for (const auto& entry : *arr)
     {
