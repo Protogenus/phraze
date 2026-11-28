@@ -130,8 +130,8 @@ void runPluginRenderTests()
     for (int i = 0; i < 30; ++i)
         processOneBlock (proc, {});
 
-    // 5. An octave up (MIDI 72) also sounds — varispeed works at
-    // another pitch, not just the root.
+    // 5. An octave up (MIDI 72) also sounds — the pitch shifter
+    // works at another pitch, not just the root.
     CHECK (processOneBlock (proc, noteOn (72)) > 0.01);
     processOneBlock (proc, noteOff (72));
     for (int i = 0; i < 30; ++i)

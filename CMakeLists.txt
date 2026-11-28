@@ -106,6 +106,12 @@ target_compile_definitions (PHRAZE PRIVATE
     JUCE_VST3_CAN_REPLACE_VST2=0
 )
 
+# Signalsmith Stretch (vendored in third_party/signalsmith):
+# duration-preserving pitch shifting for the voices. PUBLIC so
+# the test binary (which links PHRAZE and includes the voice
+# header) gets the same include path.
+target_include_directories (PHRAZE PUBLIC third_party/signalsmith)
+
 target_link_libraries (PHRAZE PRIVATE
     PhrazeBinaryData
     juce::juce_audio_utils
@@ -140,6 +146,7 @@ add_executable (PhrazeTests
     Tests/test_waveform_trim.cpp
     Tests/test_preset_json.cpp
     Tests/test_plugin_render.cpp
+    Tests/test_pitch_shift.cpp
     Tests/test_melody.cpp
     Tests/test_factory_presets.cpp
     Tests/test_harness.h

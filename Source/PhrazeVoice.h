@@ -80,25 +80,34 @@ public:
     std::atomic<int> trimEndSamples { 0 };
 };
 
-// PhrazeVoice — one voice of the sampler. Plain varispeed
-// resampling (SPEC.md §5.2): rate = 2 ^ ((n - root) / 12),
-// which gives the classic bright-when-up / dark-when-down chop
-// sound. No timestretch in v1.
+// PhrazeVoice — one voice of the sampler. Duration-preserving
+// pitch shift (Signalsmith Stretch, vendored in
+// third_party/signalsmith): the sample is read at its natural
+// rate and the shifter changes the pitch without changing the
+// duration, so a chop played an octave up is the same length as
+// at the root — and all three tones of a chord end together.
+// The varispeed resampling this replaces tied pitch to speed
+// (an octave up played at 2x speed, half as long).
 //
 // Behaviour:
 //  - ADSR: attack/release from the live knobs, decay/sustain
 //    from the mode (SPEC.md §5.2, §6).
 //  - Playback is capped by the mode (Chop 2 s, Chord 4 s,
 //    Note 10 s) and by the trim end, whichever comes first.
-//  - Glide: on a reused voice, the pitch ratio slews from the
-//    previous note's ratio to the new note's ratio over glideMs.
-//  - Formant: when formantEnabled, the sample passes through the
-//    formant filter bank; the dry synth's voices have it off, so
-//    the Mix Dry slider blends the raw sample.
+//    Both caps are in output samples, so the played length is
+//    the trim length regardless of pitch.
+//  - Glide: on a reused voice, the pitch shift slews from the
+//    previous note's shift (semitones) to the new note's shift
+//    over glideMs.
+//  - Formant: when formantEnabled, the pitch-shifted output
+//    passes through the formant filter bank; the dry synth's
+//    voices have it off, so the Mix Dry slider blends the raw
+//    sample.
 class PhrazeVoice : public juce::SynthesiserVoice
 {
 public:
     PhrazeVoice (VoiceSettings& settings, bool formantEnabled);
+    ~PhrazeVoice() override;
 
     bool canPlaySound (juce::SynthesiserSound* sound) override;
     void startNote (int midiNoteNumber, float velocity,
@@ -122,7 +131,9 @@ public:
     bool isPlaying() const { return playheadFraction.load() >= 0.0f; }
 
 private:
-    double getTargetRatio() const;
+    // Pitch shift for the current note, in semitones
+    // (note - root + pitch + transpose + tune).
+    double getTargetShift() const;
     void updateAdsr();
 
     // End the voice and drop the sound pointer, so a deleted
@@ -132,17 +143,43 @@ private:
     VoiceSettings& settings;
     const bool formantEnabled;
 
+    // The pitch shifter (Signalsmith Stretch). Pimpl so the
+    // vendored headers are only parsed in PhrazeVoice.cpp.
+    // One per voice; prepared for the host sample rate in
+    // setCurrentPlaybackSampleRate, primed per note in
+    // startNote via outputSeek.
+    struct VoicePitchShifter;
+    std::unique_ptr<VoicePitchShifter> shifter;
+
     juce::ADSR adsr;
     const PhrazeSound* currentSound = nullptr;
 
     double hostSampleRate = 44100.0;
+    // Natural playback rate: source samples per host sample
+    // (sourceSampleRate / hostSampleRate). The sample is read
+    // at this rate and the shifter changes only the pitch.
+    double naturalRatio = 1.0;
     double sourcePosition = 0.0; // in source samples
-    double currentRatio = 0.0;   // playback rate, slewed by glide
-    double lastRatio = 0.0;      // ratio this voice last played at
+    // Pitch shift in semitones, slewed by glide.
+    double currentShift = 0.0;
+    double lastShift = 0.0;      // shift this voice last played at
+    bool hasLastShift = false;   // lastShift is valid (0.0 is a real shift)
     int samplesPlayed = 0;       // output samples since note on
+    // Trim start (source samples) at note-on. The trim can move
+    // while a note is held (waveform handles), so the stop point
+    // is recomputed each block from the CURRENT trim end and
+    // this start — the voice stops at the new end, it does not
+    // keep playing the trim length it started with.
+    int noteTrimStartSamples = 0;
     int currentNote = -1;
     float velocity = 0.0f;
     bool noteIsOn = false;
+
+    // Scratch buffers for the shifter (grown only when the host
+    // block grows, so the audio thread does not allocate per
+    // block). in/out are per render block; seek is the priming
+    // input for outputSeek at note start.
+    std::vector<float> inL, inR, outL, outR, seekL, seekR;
 
     // Playback fraction for the waveform display (0.0-1.0, or -1
     // when not playing). Updated on the audio thread.

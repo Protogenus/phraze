@@ -10,6 +10,7 @@ void runTrimMathTests();
 void runWaveformTrimTests();
 void runPresetJsonTests();
 void runPluginRenderTests();
+void runPitchShiftTests();
 void runUtf8StringTests();
 void runMelodyTests();
 void runFactoryPresetTests();
@@ -24,6 +25,7 @@ int main()
     runWaveformTrimTests();
     runPresetJsonTests();
     runPluginRenderTests();
+    runPitchShiftTests();
     runMelodyTests();
     runFactoryPresetTests();
 
