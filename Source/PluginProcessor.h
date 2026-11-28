@@ -13,10 +13,11 @@
 // PHRAZE — Vocal Instrument. Audio processor.
 //
 // Engine (SPEC.md §5): one imported sample, played back at
-// different rates (plain varispeed resampling), 16 voices, with
-// a vocal zone (MIDI 12-95) that plays the sample, scale-locked.
-// The Key is set via the dropdown only; there is no keyswitch
-// zone.
+// different pitches (duration-preserving pitch shift via
+// Signalsmith Stretch — the pitch changes, the duration does
+// not), 32 voices, with a vocal zone (MIDI 12-95) that plays
+// the sample, scale-locked. The Key is set via the dropdown
+// only; there is no keyswitch zone.
 //
 // Signal path:
 //   voice synth (formant filter, per-mode ADSR) -> Voice level
@@ -180,7 +181,15 @@ public:
     // Select a pattern (message thread): loads it via the
     // library and hands it to the audio thread. Stores the file
     // path for the preset/state.
-    void setMelodyPattern (const juce::String& file);
+    // Select a melody pattern by its relative file path. When
+    // syncKeyScale is true (a user picking a pattern), the
+    // pattern's key — from the manifest entry, or from a
+    // "X minor"/"X Major" token in the filename — sets the Key
+    // and Scale parameters so the scale lock does not drop the
+    // pattern's notes. Pass false when a preset load or project
+    // restore is setting the pattern: the preset's (or DAW
+    // state's) own Key/Scale win.
+    void setMelodyPattern (const juce::String& file, bool syncKeyScale = true);
     // Play a pattern immediately at its root note (no
     // transposition), for the piano roll's Play button. Does NOT
     // change the selected pattern or the Melody on/off state.

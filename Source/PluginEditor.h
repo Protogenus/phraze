@@ -181,7 +181,7 @@ private:
     PhrazeKeyboard keyboard;
     juce::Label statusLabel { {}, "Ready" };
     juce::TextButton midiLearnButton { "MIDI Learn" };
-    juce::Label voicesLabel { {}, "Voices: 16" };
+    juce::Label voicesLabel { {}, "Voices: 32" };
 
     // Melody mode (status bar): the on/off toggle, the pattern
     // picker button (shows the selected pattern's name), and the

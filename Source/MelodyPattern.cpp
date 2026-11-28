@@ -163,16 +163,34 @@ namespace Melody
     //======================================================================
     // Sequencer
 
-    void Sequencer::start (std::shared_ptr<const Pattern> newPattern, int newTriggerNote)
+    void Sequencer::start (std::shared_ptr<const Pattern> newPattern, int newTriggerNote,
+                         int sampleRootNote)
     {
         stop();
 
         if (newPattern == nullptr || ! newPattern->isValid())
             return;
 
-        const int transposition = newTriggerNote - newPattern->rootNote;
+        // Fold the trigger note by octaves so the pattern's root
+        // lands in the octave starting at the loaded sample's
+        // root note (see the header). The pitch class is
+        // unchanged — the user hears the pattern in the key they
+        // pressed — but the sample is never pitched below its
+        // natural pitch or more than an octave above it, so a
+        // low trigger does not go muddy and a high trigger does
+        // not go chipmunky.
+        int effectiveTrigger = newTriggerNote;
+        if (sampleRootNote >= 0)
+        {
+            while (effectiveTrigger > sampleRootNote + 12)
+                effectiveTrigger -= 12;
+            while (effectiveTrigger < sampleRootNote)
+                effectiveTrigger += 12;
+        }
+
+        const int transposition = effectiveTrigger - newPattern->rootNote;
         pattern = newPattern;
-        triggerNote = newTriggerNote;
+        triggerNote = effectiveTrigger;
         events.clear();
 
         for (const auto& n : pattern->notes)

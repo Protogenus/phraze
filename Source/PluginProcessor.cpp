@@ -86,7 +86,12 @@ PhrazeAudioProcessor::PhrazeAudioProcessor()
       presets (soundbank),
       melodyLibrary (soundbank)
 {
-    for (int i = 0; i < 16; ++i)
+    // 32 voices per synth: a dense Chords pattern (a new chord
+    // every 16th, each note a beat long) can have 20+ notes
+    // sounding at once. With 16 voices the oldest were stolen
+    // and the level plateaued, so chords sounded choked. Idle
+    // voices cost nothing (JUCE only renders active ones).
+    for (int i = 0; i < 32; ++i)
     {
         voiceSynth.addVoice (new PhrazeVoice (voiceSettings, true));  // formant path
         drySynth.addVoice (new PhrazeVoice (voiceSettings, false));   // raw sample path
@@ -629,7 +634,7 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
 
     // Choke: in Chop and Chord modes a new chop/chord replaces the
     // previous one instead of layering on top of it. Spamming keys
-    // used to stack up to 16 voices of the same sample, each started
+    // used to stack up to 32 voices of the same sample, each started
     // at a different moment, so the sample was heard from many
     // different positions at once. When a new vocal note arrives,
     // stop every voice that is currently sounding (once per block,
@@ -878,7 +883,12 @@ void PhrazeAudioProcessor::startMelodyPattern (int triggerNote)
         return;
     chokeAllVoices();
     melodyTriggerNote = triggerNote;
-    melodySequencer.start (melodyPattern, triggerNote);
+    // Range folding: the sequencer folds the trigger by octaves
+    // so the pattern's root lands within one octave of the
+    // loaded sample's root note (see Sequencer::start). The
+    // melodyTriggerNote above stays the raw pressed key, so
+    // hold-to-play (release the key to stop) still matches.
+    melodySequencer.start (melodyPattern, triggerNote, voiceSettings.rootNote.load());
 }
 
 void PhrazeAudioProcessor::enqueueMelodyCommand (const MelodyCommand& cmd)
@@ -927,6 +937,17 @@ void PhrazeAudioProcessor::processMelody (int numSamples, juce::MidiBuffer& synt
 {
     if (! melodySequencer.isActive())
         return;
+
+    // Pattern notes are polyphonic by design, even in Chop and
+    // Chord mode: they are added here, AFTER handleMidi's
+    // per-block choke (which only fires on incoming host/GUI
+    // note-ons), so a chord's simultaneous notes — and later
+    // notes overlapping earlier ones — all ring together like
+    // Note mode. The pattern's own note-offs end each note. The
+    // only choke on a pattern is the trigger choke: a new key
+    // press restarts it (startMelodyPattern). 32 voices per
+    // synth give dense chord patterns the headroom to ring
+    // without voice stealing.
 
     // The host tempo wins when the host provides one; otherwise
     // the pattern plays at its own BPM.
@@ -977,7 +998,88 @@ juce::String PhrazeAudioProcessor::getMelodyPatternFile() const
     return melodyPatternFile;
 }
 
-void PhrazeAudioProcessor::setMelodyPattern (const juce::String& file)
+// Parse a pattern key string ("C minor", "B Major", "A", "C#",
+// "Bb minor") into a Key (0-11) and Scale. A bare note name
+// (no "minor"/"major") gives Scale::Chromatic, so the scale
+// lock does not drop the pattern's notes. Returns false when
+// the string has no recognisable key.
+static bool parsePatternKey (const juce::String& keyStr, int& keyOut, ScaleLock::Scale& scaleOut)
+{
+    const juce::String s = keyStr.trim();
+    if (s.isEmpty())
+        return false;
+
+    const auto first = juce::CharacterFunctions::toUpperCase (s[0]);
+    if (first < 'A' || first > 'G')
+        return false;
+
+    static const int semitone[7] = { 9, 11, 0, 2, 4, 5, 7 }; // A B C D E F G
+    int accidental = 0;
+    int restIndex = 1;
+    if (s.length() > 1 && (s[1] == '#' || s[1] == 'b'))
+    {
+        accidental = (s[1] == '#') ? 1 : -1;
+        restIndex = 2;
+    }
+
+    const juce::String rest = s.substring (restIndex).trim().toLowerCase();
+    ScaleLock::Scale scale = ScaleLock::Scale::Chromatic;
+    if (rest.startsWith ("minor"))
+        scale = ScaleLock::Scale::Minor;
+    else if (rest.startsWith ("major"))
+        scale = ScaleLock::Scale::Major;
+
+    keyOut = (semitone[first - 'A'] + accidental + 12) % 12;
+    scaleOut = scale;
+    return true;
+}
+
+// Find a "X minor"/"X Major" token in a filename (e.g.
+// "Classic trance - A minor - Am F C G - 138 BPM - Chords").
+// The same key-token rule the preset builder uses. Returns
+// false when no such token is present.
+static bool parseKeyFromFilename (const juce::String& filename, int& keyOut, ScaleLock::Scale& scaleOut)
+{
+    const juce::String low = filename.toLowerCase();
+    for (int i = 0; i < low.length(); ++i)
+    {
+        const auto c = low[i];
+        if (c < 'a' || c > 'g')
+            continue;
+        // The letter must start a token (not be part of a word,
+        // so "Bass" does not read as B).
+        if (i > 0)
+        {
+            const auto prev = low[i - 1];
+            if ((prev >= 'a' && prev <= 'z') || (prev >= '0' && prev <= '9'))
+                continue;
+        }
+        int j = i + 1;
+        int accidental = 0;
+        if (j < low.length() && (low[j] == '#' || low[j] == 'b'))
+        {
+            accidental = (low[j] == '#') ? 1 : -1;
+            ++j;
+        }
+        if (j < low.length() && (low[j] == ' ' || low[j] == '_' || low[j] == '-'))
+            ++j;
+        const juce::String rest = low.substring (j);
+        ScaleLock::Scale scale;
+        if (rest.startsWith ("minor"))
+            scale = ScaleLock::Scale::Minor;
+        else if (rest.startsWith ("major"))
+            scale = ScaleLock::Scale::Major;
+        else
+            continue;
+        static const int semitone[7] = { 9, 11, 0, 2, 4, 5, 7 }; // A B C D E F G
+        keyOut = (semitone[c - 'a'] + accidental + 12) % 12;
+        scaleOut = scale;
+        return true;
+    }
+    return false;
+}
+
+void PhrazeAudioProcessor::setMelodyPattern (const juce::String& file, bool syncKeyScale)
 {
     std::shared_ptr<const Melody::Pattern> pattern;
     if (file.isNotEmpty())
@@ -986,6 +1088,38 @@ void PhrazeAudioProcessor::setMelodyPattern (const juce::String& file)
     {
         const juce::ScopedLock lock (stateLock);
         melodyPatternFile = pattern != nullptr ? file : juce::String();
+    }
+
+    // Picking a pattern sets the Key and Scale to match it, so
+    // the scale lock does not drop the pattern's notes. The key
+    // comes from the manifest entry when present, otherwise from
+    // a "X minor"/"X Major" token in the filename. A bare note
+    // name ("A") sets the Key and Chromatic (no filtering). When
+    // no key is known, Key/Scale are left alone. The APVTS
+    // parameters are set (not just the atomics), so the editor's
+    // Key/Scale dropdowns follow. Preset loads and project
+    // restores pass syncKeyScale=false: the preset's (or DAW
+    // state's) own Key/Scale win over the pattern's.
+    if (syncKeyScale && pattern != nullptr)
+    {
+        int key = 0;
+        ScaleLock::Scale scale = ScaleLock::Scale::Chromatic;
+        bool found = false;
+        for (const auto& e : melodyLibrary.getAllEntries())
+        {
+            if (e.file == file && e.key.isNotEmpty())
+            {
+                found = parsePatternKey (e.key, key, scale);
+                break;
+            }
+        }
+        if (! found)
+            found = parseKeyFromFilename (file, key, scale);
+        if (found)
+        {
+            setChoiceParameter ("key", key);
+            setChoiceParameter ("scale", (int) scale);
+        }
     }
 
     MelodyCommand cmd;
@@ -1268,7 +1402,9 @@ void PhrazeAudioProcessor::applyPreset (const Phraze::Preset& preset)
     // Melody mode: the on/off state is a parameter; the pattern
     // is loaded from the library (built-in or user).
     setParameterValue ("melodyOn", preset.melodyOn ? 1.0f : 0.0f);
-    setMelodyPattern (preset.melodyPattern);
+    // The preset's own Key/Scale (set above) win over the
+    // pattern's key: do not sync from the pattern here.
+    setMelodyPattern (preset.melodyPattern, false);
 
     voiceSettings.rootNote.store (preset.rootNote);
 
@@ -1573,8 +1709,10 @@ void PhrazeAudioProcessor::setStateInformation (const void* data, int sizeInByte
     // The melody pattern (a plain state property, not an APVTS
     // parameter). The preset load above may already have set one;
     // the stored one wins, so a tweaked selection survives a
-    // save/reopen.
-    setMelodyPattern (state.getProperty ("melodyPattern", "").toString());
+    // save/reopen. The DAW state's own Key/Scale (restored by
+    // replaceState above) win over the pattern's key: do not
+    // sync from the pattern here.
+    setMelodyPattern (state.getProperty ("melodyPattern", "").toString(), false);
 
     // The embedded sample, when present and valid, overrides
     // whatever the preset loaded from the soundbank — this is

@@ -92,7 +92,19 @@ namespace Melody
         // are dropped from the event list at start (they can
         // never sound). A pattern with no notes, or no notes in
         // range, does not start.
-        void start (std::shared_ptr<const Pattern> pattern, int triggerNote);
+        //
+        // Range folding: when sampleRootNote >= 0, the trigger
+        // note is folded by octaves to land in the octave
+        // starting at the loaded sample's root note (root to
+        // root + 12) before the transposition is computed. The
+        // pattern still starts on the pressed key's pitch class
+        // (the user hears it in the key they pressed), but the
+        // vocal sample stays near its natural pitch instead of
+        // being pitched two octaves up (thin, chipmunky) or
+        // below its root (muddy). Pass -1 (the default) to
+        // disable folding.
+        void start (std::shared_ptr<const Pattern> pattern, int triggerNote,
+                    int sampleRootNote = -1);
         void stop();
         bool isActive() const { return active; }
         int getTriggerNote() const { return triggerNote; }
