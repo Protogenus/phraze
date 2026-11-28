@@ -124,11 +124,12 @@ namespace Phraze
         bool reverbOn = true;
         bool delayOn = true;
 
-        // Melody mode: on/off and the selected pattern's relative
-        // file path (e.g. "Arpeggios/Arp_01_A.mid" or
-        // "User/My Melody.mid"). Empty = no pattern selected.
-        bool melodyOn = false;
-        juce::String melodyPattern;
+        // NOTE: Melody (the toggle + the selected pattern) is
+        // session state, NOT per-preset, so it is deliberately
+        // not stored here — switching presets must never reset
+        // it. Old preset files that still contain melodyOn /
+        // melodyPattern load fine; those properties are simply
+        // ignored (see fromVar).
 
         double trimStartSec = 0.0;
         double trimEndSec = 0.0; // 0 = to the end of the sample
@@ -180,8 +181,6 @@ namespace Phraze
             obj->setProperty ("effectsOn", effectsOn);
             obj->setProperty ("reverbOn", reverbOn);
             obj->setProperty ("delayOn", delayOn);
-            obj->setProperty ("melodyOn", melodyOn);
-            obj->setProperty ("melodyPattern", melodyPattern);
             obj->setProperty ("trimStartSec", trimStartSec);
             obj->setProperty ("trimEndSec", trimEndSec);
             return juce::var (obj);
@@ -227,8 +226,10 @@ namespace Phraze
             out.effectsOn   = (bool) propertyOr (obj, "effectsOn", true);
             out.reverbOn    = (bool) propertyOr (obj, "reverbOn", true);
             out.delayOn     = (bool) propertyOr (obj, "delayOn", true);
-            out.melodyOn    = (bool) propertyOr (obj, "melodyOn", false);
-            out.melodyPattern = propertyOr (obj, "melodyPattern", "").toString();
+            // melodyOn / melodyPattern are deliberately NOT read:
+            // melody is session state, not per-preset, so old
+            // files that still carry them are loaded with the
+            // melody left exactly as it is.
             out.trimStartSec = (double) propertyOr (obj, "trimStartSec", 0.0);
             out.trimEndSec   = (double) propertyOr (obj, "trimEndSec", 0.0);
 

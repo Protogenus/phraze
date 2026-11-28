@@ -1399,12 +1399,10 @@ void PhrazeAudioProcessor::applyPreset (const Phraze::Preset& preset)
     setParameterValue ("tune", preset.tune);
     setChoiceParameter ("key", preset.key);
     setChoiceParameter ("scale", (int) preset.scale);
-    // Melody mode: the on/off state is a parameter; the pattern
-    // is loaded from the library (built-in or user).
-    setParameterValue ("melodyOn", preset.melodyOn ? 1.0f : 0.0f);
-    // The preset's own Key/Scale (set above) win over the
-    // pattern's key: do not sync from the pattern here.
-    setMelodyPattern (preset.melodyPattern, false);
+    // Melody is session state, not per-preset: loading a preset
+    // never touches the Melody toggle or the selected pattern.
+    // (DAW state load restores them separately, in
+    // setStateInformation.)
 
     voiceSettings.rootNote.store (preset.rootNote);
 
@@ -1490,8 +1488,6 @@ Phraze::Preset PhrazeAudioProcessor::getCurrentPreset() const
     preset.mode          = static_cast<Phraze::Mode> ((int) *apvts.getRawParameterValue ("mode"));
     preset.key           = (int) *apvts.getRawParameterValue ("key");
     preset.scale         = getCurrentScale();
-    preset.melodyOn      = *apvts.getRawParameterValue ("melodyOn") > 0.5f;
-    preset.melodyPattern = getMelodyPatternFile();
     preset.rootNote      = voiceSettings.rootNote.load();
     return preset;
 }
@@ -1707,9 +1703,10 @@ void PhrazeAudioProcessor::setStateInformation (const void* data, int sizeInByte
     apvts.replaceState (state);
 
     // The melody pattern (a plain state property, not an APVTS
-    // parameter). The preset load above may already have set one;
-    // the stored one wins, so a tweaked selection survives a
-    // save/reopen. The DAW state's own Key/Scale (restored by
+    // parameter). The preset load above does not touch the
+    // melody (it is session state, not per-preset); the stored
+    // pattern is restored here, so a tweaked selection survives
+    // a save/reopen. The DAW state's own Key/Scale (restored by
     // replaceState above) win over the pattern's key: do not
     // sync from the pattern here.
     setMelodyPattern (state.getProperty ("melodyPattern", "").toString(), false);
