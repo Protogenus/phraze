@@ -478,14 +478,61 @@ void PhrazeAudioProcessor::setKeyFromKeyswitch (int key)
         return;
 
     currentKey.store (key);
-    // The editor polls getCurrentKey() and syncs the Key parameter
-    // on the message thread; the audio thread never touches the
-    // parameter directly.
+    // Flag it so the editor's timer pushes the Key to the "key"
+    // parameter (and the dropdown follows). The audio thread never
+    // touches the parameter directly.
+    keyChangedByKeyswitch.store (true);
 }
 
 void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiBuffer& synthMidi)
 {
     const auto mode = static_cast<Phraze::Mode> (voiceSettings.mode.load());
+
+    // Choke: in Chop and Chord modes a new chop/chord replaces the
+    // previous one instead of layering on top of it. Spamming keys
+    // used to stack up to 16 voices of the same sample, each started
+    // at a different moment, so the sample was heard from many
+    // different positions at once. When a new vocal note arrives,
+    // stop every voice that is currently sounding (once per block,
+    // before any of the new notes are added) and let the new
+    // note(s) start clean. Notes in the same block (a chord's tones,
+    // or keys pressed together) are all added after the choke, so
+    // they sound together. Note mode stays polyphonic.
+    if (mode == Phraze::Mode::Chop || mode == Phraze::Mode::Chord)
+    {
+        bool hasVocalNoteOn = false;
+        for (const auto metadata : midi)
+        {
+            const auto& message = metadata.getMessage();
+            if (message.isNoteOn())
+            {
+                const int note = message.getNoteNumber();
+                if (note >= 24 && note <= 95
+                    && ScaleLock::isNoteInScale (note, currentKey.load(), getCurrentScale()))
+                {
+                    hasVocalNoteOn = true;
+                    break;
+                }
+            }
+        }
+        if (hasVocalNoteOn)
+        {
+            // Stop all currently sounding voices immediately (no
+            // release tail) in both synths, so the new chop starts
+            // clean and nothing from the previous chop leaks under
+            // it. Clear the active-note display state too, so the
+            // GUI keyboard does not keep showing the choked notes
+            // as held.
+            for (int channel = 1; channel <= 16; ++channel)
+            {
+                voiceSynth.allNotesOff (channel, false);
+                drySynth.allNotesOff (channel, false);
+            }
+            activeNotesLow.store (0);
+            activeNotesHigh.store (0);
+            activeChords.clear();
+        }
+    }
 
     for (const auto metadata : midi)
     {

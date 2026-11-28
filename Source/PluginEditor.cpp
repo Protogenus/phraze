@@ -38,21 +38,20 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
 {
     setLookAndFeel (&lookAndFeel);
     // Open at the design size, but never larger than the screen:
-    // clamp to 75% of the primary display's usable area (excludes
+    // clamp to 60% of the primary display's usable area (excludes
     // the taskbar) so the whole window, including its resize corner,
-    // is reachable on small monitors. 75% (not 92%) because the
-    // 1536x1024 design size already nearly fills a 1080p screen, so
-    // a 92% clamp only shaves ~3% and is imperceptible; 75% opens
-    // at about 1215x810 on 1080p, which fits with room to spare.
-    // The window stays resizable (fixed 3:2 aspect) for larger
-    // screens.
+    // is reachable on small monitors. 60% (not 92% or 75%) because
+    // the 1536x1024 design size already nearly fills a 1080p screen,
+    // so a 92% clamp only shaves ~3% and a 75% clamp still opens
+    // very large; 60% opens at about 972x648 on 1080p. The window
+    // stays resizable (fixed 3:2 aspect) for larger screens.
     int initW = W, initH = H;
     if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
     {
         const auto area = display->userArea;
         const double scale = juce::jmin (1.0, juce::jmin (
-            (area.getWidth() * 0.75) / (double) W,
-            (area.getHeight() * 0.75) / (double) H));
+            (area.getWidth() * 0.60) / (double) W,
+            (area.getHeight() * 0.60) / (double) H));
         initW = (int) (W * scale);
         initH = (int) (H * scale);
     }
@@ -567,13 +566,19 @@ void PhrazeAudioProcessorEditor::timerCallback()
 
 void PhrazeAudioProcessorEditor::syncKeyParameter()
 {
-    // Keyswitches set the Key in the processor; the Key parameter
-    // (and the dropdown) follow on the message thread.
+    // Push the Key to the "key" parameter ONLY when a keyswitch
+    // changed it (flag set by the processor). The dropdown changes
+    // the parameter directly via its attachment, and parameterChanged
+    // updates currentKey from it — so if this ran every tick it
+    // overwrote the dropdown change before parameterChanged could
+    // run, and changing Root Key did nothing until another UI
+    // interaction forced a refresh.
+    if (! processor.consumeKeyswitchFlag())
+        return;
+
     const int key = processor.getCurrentKey();
     auto* param = processor.apvts.getParameter ("key");
-    const int paramKey = (int) *processor.apvts.getRawParameterValue ("key");
-    if (key != paramKey)
-        param->setValueNotifyingHost (param->getNormalisableRange().convertTo0to1 ((float) key));
+    param->setValueNotifyingHost (param->getNormalisableRange().convertTo0to1 ((float) key));
 }
 
 void PhrazeAudioProcessorEditor::updateReadouts()

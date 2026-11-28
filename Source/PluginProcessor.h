@@ -93,6 +93,10 @@ public:
 
     bool hasSample() const { return activeSample != nullptr; }
     int getCurrentKey() const { return currentKey.load(); }
+    // True (once) after a keyswitch changed the Key; the editor
+    // consumes it to sync the "key" parameter. Returns false if
+    // the Key was changed by the dropdown instead.
+    bool consumeKeyswitchFlag() { return keyChangedByKeyswitch.exchange (false); }
     ScaleLock::Scale getCurrentScale() const;
 
     // The active sample buffer (for the editor's waveform displays).
@@ -174,6 +178,13 @@ private:
     float currentPanRight = 1.0f;
 
     std::atomic<int> currentKey { 0 }; // 0-11, C=0
+    // Set by a keyswitch note; the editor's timer consumes it to
+    // push the Key to the "key" parameter (so the dropdown follows).
+    // Without this flag the timer overwrote the parameter every
+    // tick, clobbering a dropdown change before parameterChanged
+    // could run — so changing Root Key did nothing until another
+    // UI interaction forced a refresh.
+    std::atomic<bool> keyChangedByKeyswitch { false };
     std::atomic<double> bpm { 120.0 };
 
     // MIDI from the GUI keyboard, merged into the next block.

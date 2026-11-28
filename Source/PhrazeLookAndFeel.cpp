@@ -108,35 +108,36 @@ void PhrazeLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w
         return;
     }
 
-    const float centreX = x + width * 0.5f;
+    // sliderPos is the thumb's PIXEL Y position in the slider's
+    // local coordinates (top = max, bottom = min). It is NOT a
+    // 0.0-1.0 proportion. The old code treated it as one, which
+    // placed the thumb far off-screen and filled the whole track
+    // — so the faders looked like just a coloured line with no
+    // handle. See juce_Slider.cpp getLinearSliderPos().
+    const float centreX = (float) x + (float) width * 0.5f;
     const float trackW = 6.0f;
     const float top = (float) y + 4.0f;
     const float bottom = (float) (y + height) - 4.0f;
-    const float trackH = bottom - top;
 
     // The slot.
     g.setColour (juce::Colour (0xff0a0912));
-    g.fillRoundedRectangle (centreX - trackW * 0.5f, top, trackW, trackH, trackW * 0.5f);
+    g.fillRoundedRectangle (centreX - trackW * 0.5f, top, trackW, bottom - top, trackW * 0.5f);
     g.setColour (juce::Colour (0xff2a2640));
-    g.drawRoundedRectangle (centreX - trackW * 0.5f, top, trackW, trackH, trackW * 0.5f, 1.0f);
+    g.drawRoundedRectangle (centreX - trackW * 0.5f, top, trackW, bottom - top, trackW * 0.5f, 1.0f);
 
-    // The glowing fill, from the bottom up to the thumb.
-    const float fillTop = top + (1.0f - sliderPos) * trackH;
-    if (fillTop < bottom - 1.0f)
+    // The glowing fill, from the thumb down to the bottom.
+    const float thumbY = juce::jlimit (top, bottom, sliderPos);
+    if (thumbY < bottom - 1.0f)
     {
-        juce::ColourGradient fillGradient (accentBright, centreX, fillTop,
+        juce::ColourGradient fillGradient (accentBright, centreX, thumbY,
                                            accentPurple, centreX, bottom, false);
         g.setGradientFill (fillGradient);
-        g.fillRoundedRectangle (centreX - trackW * 0.5f, fillTop, trackW, bottom - fillTop,
+        g.fillRoundedRectangle (centreX - trackW * 0.5f, thumbY, trackW, bottom - thumbY,
                                 trackW * 0.5f);
     }
 
-    // The thumb: a solid, chunky handle that reads as a grabbable
-    // slider element, not part of the fill line. The old thumb was
-    // a thin 11 px bar that blended into the glowing fill, so the
-    // faders looked like just a coloured line. This one is wider,
-    // taller, near-white with a strong purple edge and a grip line.
-    const float thumbY = top + (1.0f - sliderPos) * trackH;
+    // The thumb: a solid, chunky handle at the thumb's pixel
+    // position, with a bright edge and a grip line.
     const float thumbW = (float) width * 0.82f;
     const float thumbH = 20.0f;
     juce::ColourGradient thumbGradient (juce::Colour (0xfff2f0ff), centreX, thumbY - thumbH * 0.5f,
