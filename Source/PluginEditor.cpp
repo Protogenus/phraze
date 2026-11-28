@@ -110,9 +110,9 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
                                   });
     };
     addAndMakeVisible (browseButton);
-    sampleViewport.setViewedComponent (&sampleList, false);
-    sampleViewport.setScrollBarsShown (true, false);
-    addAndMakeVisible (sampleViewport);
+    libraryViewport.setViewedComponent (&libraryList, false);
+    libraryViewport.setScrollBarsShown (true, false);
+    addAndMakeVisible (libraryViewport);
 
     // ---- Waveform ----------------------------------------------------
     // Scale Lock and Key live in a slim strip above the waveform.
@@ -331,7 +331,7 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     melodyAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "melodyOn", melodyToggle);
 
     refreshPresetMenuButton();
-    refreshSampleList();
+    refreshLibraryList();
     startTimerHz (30);
 
     // Ask about the soundbank location once, after the editor opens.
@@ -595,7 +595,7 @@ void PhrazeAudioProcessorEditor::resized()
 
     // Vocal Library: no dropzone — the file list fills the
     // panel, with the Browse button at the bottom.
-    sampleViewport.setBounds (design (libraryX + 16, upperY + 48, 454, 280));
+    libraryViewport.setBounds (design (libraryX + 16, upperY + 48, 454, 280));
     browseButton.setBounds (design (libraryX + 16, upperY + 340, 120, 32));
 
     // Scale Lock & Key.
@@ -675,7 +675,7 @@ void PhrazeAudioProcessorEditor::resized()
     midiLearnButton.setBounds (design (1150, statusY + 8, 130, 28));
     voicesLabel.setBounds (design (1300, statusY, 200, statusH));
 
-    layoutSampleRows();
+    layoutLibraryRows();
 }
 
 //======================================================================
@@ -758,17 +758,23 @@ void PhrazeAudioProcessorEditor::timerCallback()
     refreshPresetMenuButton();
     refreshMelodyControls();
 
-    // The sample list, only when it changed.
+    // The library list, only when it changed: sample files,
+    // preset entries (pack + name), and which preset is current
+    // (so the selected preset row follows arrow/menu loads).
     const auto files = processor.getSoundbank().listSampleFiles();
     juce::String signature = juce::String (files.size()) + "|"
                            + (selectedSampleFile == juce::File() ? juce::String()
                                                                  : selectedSampleFile.getFileName());
     for (const auto& f : files)
         signature += f.getFileName();
-    if (signature != lastSampleSignature)
+    signature += "|";
+    for (const auto& e : processor.getPresets().getEntries())
+        signature += e.pack + "/" + e.name + ";";
+    signature += "|" + juce::String (processor.getPresets().getCurrentIndex());
+    if (signature != lastLibrarySignature)
     {
-        lastSampleSignature = signature;
-        refreshSampleList();
+        lastLibrarySignature = signature;
+        refreshLibraryList();
     }
 }
 
@@ -1084,43 +1090,139 @@ void PhrazeAudioProcessorEditor::deleteCurrentPreset()
                 safeThis->processor.applyPreset (preset);
             }
             safeThis->refreshPresetMenuButton();
+            safeThis->refreshLibraryList();
         });
 }
 
 //======================================================================
 // Vocal Library
 
-void PhrazeAudioProcessorEditor::refreshSampleList()
+void PhrazeAudioProcessorEditor::refreshLibraryList()
 {
     const auto files = processor.getSoundbank().listSampleFiles();
-    shownSamples = files;
-    sampleList.removeAllChildren();
+    const auto groups = processor.getPresets().getMenuGroups();
+    const auto* current = processor.getPresets().getCurrentEntry();
+    libraryList.removeAllChildren();
 
-    for (const auto& file : files)
+    // Presets first, grouped by pack — the same grouping as
+    // the header preset menu. Clicking a preset loads it.
+    for (const auto& group : groups)
     {
-        auto* row = new SampleRow (
-            file, file == selectedSampleFile,
-            [this, file]
+        auto* header = new LibraryRow (LibraryRow::Kind::Section, group.first,
+                                        false, nullptr, nullptr);
+        libraryList.addAndMakeVisible (header);
+
+        for (const auto& name : group.second)
+        {
+            int index = -1;
+            for (int i = 0; i < processor.getPresets().getNumPresets(); ++i)
             {
-                selectedSampleFile = file;
-                processor.loadLibrarySample (file);
-                refreshSampleList();
-            },
-            [this, file] { removeSampleFile (file); });
-        sampleList.addAndMakeVisible (row);
+                const auto& e = processor.getPresets().getEntries()[(size_t) i];
+                if (e.pack == group.first && e.name == name)
+                {
+                    index = i;
+                    break;
+                }
+            }
+            if (index < 0)
+                continue;
+
+            const bool isCurrent = current != nullptr
+                && current->pack == group.first && current->name == name;
+            auto* row = new LibraryRow (LibraryRow::Kind::Preset, name, isCurrent,
+                [this, index]
+                {
+                    processor.loadPresetAtIndex (index);
+                    refreshPresetMenuButton();
+                    refreshLibraryList();
+                },
+                [this, index] { removePresetAtIndex (index); });
+            libraryList.addAndMakeVisible (row);
+        }
     }
 
-    layoutSampleRows();
-    sampleViewport.repaint();
+    // Imported samples below the presets.
+    if (! files.empty())
+    {
+        auto* header = new LibraryRow (LibraryRow::Kind::Section, "Samples",
+                                        false, nullptr, nullptr);
+        libraryList.addAndMakeVisible (header);
+
+        for (const auto& file : files)
+        {
+            auto* row = new LibraryRow (LibraryRow::Kind::Sample, file.getFileName(),
+                                        file == selectedSampleFile,
+                [this, file]
+                {
+                    selectedSampleFile = file;
+                    processor.loadLibrarySample (file);
+                    refreshLibraryList();
+                },
+                [this, file] { removeSampleFile (file); });
+            libraryList.addAndMakeVisible (row);
+        }
+    }
+
+    layoutLibraryRows();
+    libraryViewport.repaint();
 }
 
-void PhrazeAudioProcessorEditor::layoutSampleRows()
+void PhrazeAudioProcessorEditor::layoutLibraryRows()
 {
-    const int rowH = 34;
-    const int height = juce::jmax ((int) shownSamples.size() * rowH, sampleViewport.getHeight());
-    sampleList.setSize (sampleViewport.getWidth(), height);
-    for (int i = 0; i < sampleList.getNumChildComponents(); ++i)
-        sampleList.getChildComponent (i)->setBounds (0, i * rowH, sampleList.getWidth(), rowH);
+    int y = 0;
+    for (int i = 0; i < libraryList.getNumChildComponents(); ++i)
+    {
+        auto* row = dynamic_cast<LibraryRow*> (libraryList.getChildComponent (i));
+        const int h = row != nullptr ? row->getRowHeight() : 34;
+        libraryList.getChildComponent (i)->setBounds (0, y, libraryList.getWidth(), h);
+        y += h;
+    }
+    const int height = juce::jmax (y, libraryViewport.getHeight());
+    libraryList.setSize (libraryViewport.getWidth(), height);
+}
+
+void PhrazeAudioProcessorEditor::removePresetAtIndex (int index)
+{
+    if (index < 0 || index >= processor.getPresets().getNumPresets())
+        return;
+
+    const auto& entry = processor.getPresets().getEntries()[(size_t) index];
+    const juce::String name = entry.name;
+    const bool wasCurrent = processor.getPresets().getCurrentIndex() == index;
+
+    juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
+    juce::AlertWindow::showAsync (
+        juce::MessageBoxOptions()
+            .withIconType (juce::MessageBoxIconType::QuestionIcon)
+            .withTitle ("Delete preset?")
+            .withMessage ("Delete the preset \"" + name + "\"? The preset file will be removed. The sample stays in the Vocal Library.")
+            .withButton ("Delete", 1)
+            .withButton ("Cancel", 0),
+        [safeThis, index, wasCurrent] (int result)
+        {
+            if (safeThis == nullptr || result != 1)
+                return;
+
+            if (! safeThis->processor.getPresets().deletePresetAtIndex (index))
+                return;
+
+            if (wasCurrent)
+            {
+                if (safeThis->processor.getPresets().getNumPresets() > 0)
+                {
+                    safeThis->processor.loadPresetAtIndex (0);
+                }
+                else
+                {
+                    // No presets left: clear the sound, keep the knobs.
+                    auto preset = safeThis->processor.getCurrentPreset();
+                    preset.sample = "";
+                    safeThis->processor.applyPreset (preset);
+                }
+            }
+            safeThis->refreshPresetMenuButton();
+            safeThis->refreshLibraryList();
+        });
 }
 
 void PhrazeAudioProcessorEditor::removeSampleFile (const juce::File& file)
@@ -1150,7 +1252,7 @@ void PhrazeAudioProcessorEditor::removeSampleFile (const juce::File& file)
 
             file.deleteFile();
             safeThis->processor.getPresets().rescan();
-            safeThis->refreshSampleList();
+            safeThis->refreshLibraryList();
         });
 }
 
@@ -1177,7 +1279,7 @@ void PhrazeAudioProcessorEditor::startImport (const juce::File& file)
     else
         processor.finishImport (0.0, result.lengthSec, Phraze::Mode::Chop);
 
-    refreshSampleList();
+    refreshLibraryList();
     refreshPresetMenuButton();
 }
 
@@ -1201,7 +1303,7 @@ void PhrazeAudioProcessorEditor::showTrimView (const SampleImporter::LoadResult&
                 safeThis->trimDialog.reset();
                 if (accepted)
                     safeThis->processor.finishImport (startSec, endSec, mode);
-                safeThis->refreshSampleList();
+                safeThis->refreshLibraryList();
                 safeThis->refreshPresetMenuButton();
             });
         }));
@@ -1246,7 +1348,7 @@ void PhrazeAudioProcessorEditor::showSettingsMenu()
                                 case 3: safeThis->importExpansionPack(); break;
                                 case 4:
                                     safeThis->processor.getPresets().rescan();
-                                    safeThis->refreshSampleList();
+                                    safeThis->refreshLibraryList();
                                     safeThis->refreshPresetMenuButton();
                                     safeThis->processor.setStatusMessage ("Soundbank rescanned.");
                                     break;
@@ -1288,7 +1390,7 @@ void PhrazeAudioProcessorEditor::locateSoundbank()
                                   if (safeThis->processor.getProperties() != nullptr)
                                       safeThis->processor.getProperties()->removeValue ("soundbankPromptDismissed");
                                   safeThis->processor.getPresets().rescan();
-                                  safeThis->refreshSampleList();
+                                  safeThis->refreshLibraryList();
                                   safeThis->refreshPresetMenuButton();
                                   safeThis->processor.setStatusMessage ("Soundbank: " + dir.getFullPathName());
                               });
@@ -1497,30 +1599,50 @@ void PhrazeAudioProcessorEditor::IconButton::paintButton (juce::Graphics& g,
     }
 }
 
-PhrazeAudioProcessorEditor::SampleRow::SampleRow (const juce::File& f, bool isSelected,
-                                                  std::function<void()> onSel,
-                                                  std::function<void()> onRem)
-    : file (f), selected (isSelected), onSelect (std::move (onSel)), onRemove (std::move (onRem))
+PhrazeAudioProcessorEditor::LibraryRow::LibraryRow (Kind k, const juce::String& labelText,
+                                                    bool isSelected,
+                                                    std::function<void()> onSel,
+                                                    std::function<void()> onRem)
+    : kind (k), label (labelText), selected (isSelected),
+      onSelect (std::move (onSel)), onRemove (std::move (onRem))
 {
     removeButton.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
     removeButton.onClick = [this] { if (onRemove) onRemove(); };
     addAndMakeVisible (removeButton);
-    removeButton.setVisible (selected);
+    removeButton.setVisible (selected && kind != Kind::Section);
 }
 
-void PhrazeAudioProcessorEditor::SampleRow::resized()
+void PhrazeAudioProcessorEditor::LibraryRow::resized()
 {
     removeButton.setBounds (getWidth() - 30, 5, 24, 24);
 }
 
-void PhrazeAudioProcessorEditor::SampleRow::mouseDown (const juce::MouseEvent&)
+void PhrazeAudioProcessorEditor::LibraryRow::mouseDown (const juce::MouseEvent&)
 {
+    if (kind == Kind::Section)
+        return;
     if (onSelect) onSelect();
 }
 
-void PhrazeAudioProcessorEditor::SampleRow::paint (juce::Graphics& g)
+void PhrazeAudioProcessorEditor::LibraryRow::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
+
+    if (kind == Kind::Section)
+    {
+        // Pack / section header: muted label with a thin divider
+        // underneath. Not clickable.
+        g.setColour (PhrazeLookAndFeel::textMuted);
+        g.setFont (PhrazeLookAndFeel::bodyFont (12));
+        g.drawText (label, bounds.getX() + 10.0f, 0.0f,
+                    bounds.getWidth() - 20.0f, bounds.getHeight(),
+                    juce::Justification::centredLeft, true);
+        g.setColour (PhrazeLookAndFeel::panelBorder);
+        g.drawLine (bounds.getX() + 10.0f, bounds.getHeight() - 1.0f,
+                    bounds.getRight() - 10.0f, bounds.getHeight() - 1.0f, 1.0f);
+        return;
+    }
+
     if (selected)
     {
         g.setColour (PhrazeLookAndFeel::selectedRow);
@@ -1539,7 +1661,7 @@ void PhrazeAudioProcessorEditor::SampleRow::paint (juce::Graphics& g)
 
     g.setColour (selected ? juce::Colours::white : PhrazeLookAndFeel::textLight);
     g.setFont (PhrazeLookAndFeel::bodyFont (13));
-    g.drawText (file.getFileName(), bounds.getX() + 26.0f, 0.0f,
+    g.drawText (label, bounds.getX() + 26.0f, 0.0f,
                 bounds.getWidth() - 56.0f, bounds.getHeight(),
                 juce::Justification::centredLeft, true);
 }

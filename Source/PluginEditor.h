@@ -57,9 +57,10 @@ private:
     void startImport (const juce::File& file);
     void showTrimView (const SampleImporter::LoadResult& result, const juce::File& file);
     void refreshPresetMenuButton();
-    void refreshSampleList();
-    void layoutSampleRows();
+    void refreshLibraryList();
+    void layoutLibraryRows();
     void removeSampleFile (const juce::File& file);
+    void removePresetAtIndex (int index);
     void showPresetMenu();
     void showSettingsMenu();
     void showMelodyPatternMenu();
@@ -85,16 +86,24 @@ private:
         Icon icon;
     };
 
-    // One row of the Vocal Library file list.
-    struct SampleRow : public juce::Component
+    // One row of the Vocal Library list: a preset, an imported
+    // sample, or a section header (a pack name, or "Samples").
+    // Preset and sample rows are clickable and show an x
+    // (remove) button when selected; section rows are labels
+    // only and do nothing when clicked.
+    struct LibraryRow : public juce::Component
     {
-        SampleRow (const juce::File& file, bool selected,
-                   std::function<void()> onSelect, std::function<void()> onRemove);
+        enum class Kind { Preset, Sample, Section };
+
+        LibraryRow (Kind kind, const juce::String& label, bool selected,
+                    std::function<void()> onSelect, std::function<void()> onRemove);
         void paint (juce::Graphics& g) override;
         void mouseDown (const juce::MouseEvent& e) override;
         void resized() override;
+        int getRowHeight() const { return kind == Kind::Section ? 26 : 34; }
 
-        juce::File file;
+        Kind kind;
+        juce::String label;
         bool selected = false;
         std::function<void()> onSelect, onRemove;
         juce::TextButton removeButton { "x" };
@@ -111,12 +120,12 @@ private:
     IconButton deleteButton { IconButton::Icon::Delete };
     IconButton settingsButton { IconButton::Icon::Settings };
 
-    // Vocal Library: the file list fills the panel; import is
-    // via the Browse button only (no drag-and-drop).
+    // Vocal Library: presets (grouped by pack) and imported
+    // samples in one list; import is via the Browse button
+    // only (no drag-and-drop).
     juce::TextButton browseButton { "Browse..." };
-    juce::Viewport sampleViewport;
-    juce::Component sampleList;
-    std::vector<juce::File> shownSamples;
+    juce::Viewport libraryViewport;
+    juce::Component libraryList;
     juce::File selectedSampleFile;
 
     // Waveform panel: the loaded sample's waveform, with the Root
@@ -217,7 +226,7 @@ private:
     // Timer-polled state (to avoid redundant repaints).
     juce::String lastStatusText;
     juce::String lastPresetButtonText;
-    juce::String lastSampleSignature;
+    juce::String lastLibrarySignature;
     int lastKey = -1;
     int lastScale = -1;
     int lastMode = -1;

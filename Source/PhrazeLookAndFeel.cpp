@@ -103,7 +103,7 @@ juce::Font PhrazeLookAndFeel::displayFont (int size)
 
 juce::Font PhrazeLookAndFeel::headerFont (int size)
 {
-    // Orbitron Bold — panel titles and the PHRAZE header.
+    // Orbitron Bold — panel titles and the VOCAL INSTRUMENT subtitle.
     // Orbitron is a wide geometric face, so it keeps a little
     // letterspacing but less than the old default-sans headers.
     return fontFromTypeface (orbitronBoldTypeface(), size, 0.12f);
@@ -111,8 +111,8 @@ juce::Font PhrazeLookAndFeel::headerFont (int size)
 
 juce::Font PhrazeLookAndFeel::titleFont (int size)
 {
-    // Orbitron Bold — the big PHRAZE logo text.
-    return fontFromTypeface (orbitronBoldTypeface(), size, 0.20f);
+    // Audiowide — the big PHRAZE logo text.
+    return fontFromTypeface (audiowideTypeface(), size, 0.20f);
 }
 
 juce::Font PhrazeLookAndFeel::bodyFont (int size)

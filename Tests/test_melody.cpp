@@ -595,19 +595,78 @@ void runMelodyTests()
     for (int i = 0; i < 30; ++i)
         processOneBlock (proc, {});
 
-    // Preset round-trip: the melody state is saved in the preset
-    // and restored by applyPreset.
-    Phraze::Preset saved = proc.getCurrentPreset();
-    CHECK (saved.melodyOn == true);
-    CHECK (saved.melodyPattern == "");
+    //---- 6. Melody persistence: the melody is session state,
+    //     not per-preset. Switching presets — or changing
+    //     settings — must never reset the Melody toggle or the
+    //     selected pattern.
+    setMelodyOn (proc, true);
     proc.setMelodyPattern ("User/test-pattern.mid");
-    saved = proc.getCurrentPreset();
-    CHECK (saved.melodyPattern == "User/test-pattern.mid");
-    const juce::var json = saved.toVar();
-    Phraze::Preset parsed;
-    CHECK (Phraze::Preset::fromVar (json, parsed));
-    CHECK (parsed.melodyOn == true);
-    CHECK (parsed.melodyPattern == "User/test-pattern.mid");
+    CHECK (proc.isMelodyEnabled());
+    CHECK (proc.getMelodyPatternFile() == "User/test-pattern.mid");
+
+    // A preset with no melody fields (like all factory
+    // presets): loading it leaves the melody alone.
+    Phraze::Preset plain;
+    plain.name = "Plain";
+    plain.mode = Phraze::Mode::Chop;
+    plain.sample = "samples/test-C3.wav";
+    plain.rootNote = 60;
+    proc.applyPreset (plain);
+    CHECK (proc.isMelodyEnabled());
+    CHECK (proc.getMelodyPatternFile() == "User/test-pattern.mid");
+
+    // A preset whose JSON DOES contain melody fields (an old
+    // file): they are ignored on load.
+    Phraze::Preset oldFile;
+    CHECK (Phraze::Preset::fromJson (
+        "{\"name\":\"Old\",\"mode\":\"Chop\",\"sample\":\"samples/test-C3.wav\","
+        "\"rootNote\":60,\"melodyOn\":false,\"melodyPattern\":\"\"}", oldFile));
+    proc.applyPreset (oldFile);
+    CHECK (proc.isMelodyEnabled());
+    CHECK (proc.getMelodyPatternFile() == "User/test-pattern.mid");
+
+    // The melody still plays after the preset switches.
+    CHECK (processOneBlock (proc, noteOn (72)) > 0.01);
+    {
+        juce::MidiBuffer off;
+        off.addEvent (juce::MidiMessage::noteOff (1, 72), 0);
+        processOneBlock (proc, off);
+    }
+    for (int i = 0; i < 10; ++i)
+        processOneBlock (proc, {});
+
+    // Changing settings (mode, key) does not clear it either.
+    proc.applyModeDefaults ((int) Phraze::Mode::Note);
+    if (auto* keyParam = proc.apvts.getParameter ("key"))
+        keyParam->setValueNotifyingHost (
+            keyParam->getNormalisableRange().convertTo0to1 (5.0f)); // F
+    CHECK (proc.isMelodyEnabled());
+    CHECK (proc.getMelodyPatternFile() == "User/test-pattern.mid");
+
+    // Presets no longer carry melody state: saving one does
+    // not write melody fields.
+    {
+        Phraze::Preset saved = proc.getCurrentPreset();
+        const juce::var json = saved.toVar();
+        CHECK (json.getDynamicObject() != nullptr);
+        if (json.getDynamicObject() != nullptr)
+        {
+            CHECK (! json.getDynamicObject()->hasProperty ("melodyOn"));
+            CHECK (! json.getDynamicObject()->hasProperty ("melodyPattern"));
+        }
+    }
+
+    // DAW state round-trip still restores the melody.
+    {
+        juce::MemoryBlock state;
+        proc.getStateInformation (state);
+        PhrazeAudioProcessor proc2;
+        proc2.getSoundbank().setSoundbankPath (tempBank);
+        proc2.prepareToPlay (44100.0, 512);
+        proc2.setStateInformation (state.getData(), (int) state.getSize());
+        CHECK (proc2.isMelodyEnabled());
+        CHECK (proc2.getMelodyPatternFile() == "User/test-pattern.mid");
+    }
 
     if (props != nullptr)
         props->setValue ("soundbankPath", previousPath);

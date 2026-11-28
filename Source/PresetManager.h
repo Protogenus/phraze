@@ -56,6 +56,10 @@ public:
     // no current preset or the delete fails.
     bool deleteCurrentPreset();
 
+    // Delete the preset file at `index`. Returns false when the
+    // index is out of range or the delete fails.
+    bool deletePresetAtIndex (int index);
+
     // Preset names for the menu, grouped by pack: each group is
     // { pack name, { preset names } }.
     std::vector<std::pair<juce::String, std::vector<juce::String>>> getMenuGroups() const;
