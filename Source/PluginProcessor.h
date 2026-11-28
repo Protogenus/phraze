@@ -145,9 +145,10 @@ public:
     // roll); each pattern note triggers the loaded vocal sample
     // pitched to that note, through the same voice synths as a
     // direct key press. A new key press restarts the pattern
-    // (choke); releasing the key does not stop it early — it
-    // plays to its end. When Melody is off, or no pattern is
-    // selected, a key press plays a single note exactly as before.
+    // (choke). The melody plays only while the trigger key is
+    // held: releasing it stops the pattern (sequencer + voices).
+    // When Melody is off, or no pattern is selected, a key press
+    // plays a single note exactly as before.
     MelodyLibrary& getMelodyLibrary() { return melodyLibrary; }
     bool isMelodyEnabled() const { return melodyEnabled.load(); }
     // The selected pattern's relative file path (e.g.

@@ -713,13 +713,16 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
             const int note = message.getNoteNumber();
             if (note >= 12 && note <= 95)
             {
-                // The melody trigger key's note-off is swallowed
-                // while its pattern is playing. The pattern plays
-                // to its end regardless of the key release, and
-                // the note-off would otherwise cut the pattern's
-                // first note short (it is the trigger pitch).
+                // The melody plays only while its trigger key is
+                // held. Releasing the trigger key stops the pattern
+                // (sequencer + sounding voices). The note-off
+                // itself is not passed to the synths: the trigger
+                // key never started a voice of its own.
                 if (melodySequencer.isActive() && note == melodyTriggerNote)
+                {
+                    chokeAllVoices();
                     continue;
+                }
 
                 decrementNoteCount (note);
 

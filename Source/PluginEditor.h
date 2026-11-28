@@ -193,6 +193,7 @@ private:
     juce::TextButton melodyToggle { "Melody" };
     juce::TextButton melodyPatternButton { "No pattern" };
     juce::TextButton melodyEditButton { "Edit" };
+    juce::TextButton melodyStopButton { "Stop" };
     std::unique_ptr<juce::DialogWindow> pianoRollDialog;
     juce::String lastMelodyPattern;
     bool lastMelodyOn = false;

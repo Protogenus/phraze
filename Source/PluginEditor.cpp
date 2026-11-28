@@ -291,6 +291,11 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     melodyEditButton.onClick = [this] { showPianoRoll(); };
     addAndMakeVisible (melodyEditButton);
 
+    // Stops the currently playing melody (sequencer + sounding
+    // voices) without turning Melody off or changing the pattern.
+    melodyStopButton.onClick = [this] { processor.stopMelody(); };
+    addAndMakeVisible (melodyStopButton);
+
     // ---- APVTS attachments -------------------------------------------
     pitchAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "pitch", pitchKnob);
     glideAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "glide", glideKnob);
@@ -648,12 +653,14 @@ void PhrazeAudioProcessorEditor::resized()
     keyboard.setBounds (design (16, keyboardY, 1504, keyboardH));
     statusLabel.setBounds (design (44, statusY, 600, statusH));
     // Melody mode (status bar, between the status text and MIDI
-    // Learn): the on/off toggle, the pattern picker button, and
-    // the Edit button that opens the piano roll. 8 px gaps; the
-    // pattern button is wide enough for a pattern name.
+    // Learn): the on/off toggle, the pattern picker button, the
+    // Edit button that opens the piano roll, and the Stop button
+    // that silences a playing melody. 8 px gaps; the pattern
+    // button is wide enough for a pattern name.
     melodyToggle.setBounds (design (664, statusY + 8, 90, 28));
-    melodyPatternButton.setBounds (design (762, statusY + 8, 300, 28));
-    melodyEditButton.setBounds (design (1070, statusY + 8, 72, 28));
+    melodyPatternButton.setBounds (design (762, statusY + 8, 232, 28));
+    melodyEditButton.setBounds (design (1002, statusY + 8, 72, 28));
+    melodyStopButton.setBounds (design (1082, statusY + 8, 60, 28));
     midiLearnButton.setBounds (design (1150, statusY + 8, 130, 28));
     voicesLabel.setBounds (design (1300, statusY, 200, statusH));
 
@@ -861,10 +868,11 @@ void PhrazeAudioProcessorEditor::refreshMelodyControls()
     {
         lastMelodyOn = on;
         melodyToggle.setToggleState (on, juce::dontSendNotification);
-        // The picker and Edit are only meaningful while Melody
-        // is on.
+        // The picker, Edit and Stop are only meaningful while
+        // Melody is on.
         melodyPatternButton.setEnabled (on);
         melodyEditButton.setEnabled (on);
+        melodyStopButton.setEnabled (on);
     }
 
     const juce::String file = processor.getMelodyPatternFile();

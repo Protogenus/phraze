@@ -3,7 +3,9 @@
 // the sequencer firing notes at the right times, the .mid
 // round-trip used by the piano roll's Save, and a processor
 // level render (Melody on plays the pattern through the vocal
-// engine; the pattern ends and the output goes silent).
+// engine; the pattern ends and the output goes silent; and
+// releasing the trigger key stops the melody early —
+// hold-to-play).
 #include "test_harness.h"
 #include "MelodyPattern.h"
 #include "MelodyLibrary.h"
@@ -251,6 +253,22 @@ void runMelodyTests()
     for (int i = 0; i < 120; ++i)
         tailRms = processOneBlock (proc, {});
     CHECK (tailRms < 1e-4);
+
+    // Hold-to-play: releasing the trigger key stops the melody
+    // early, before the pattern would naturally end (2 beats).
+    // Trigger again, let it sound for a few blocks, then release.
+    CHECK (processOneBlock (proc, noteOn (72)) > 0.01);
+    for (int i = 0; i < 5; ++i)
+        CHECK (processOneBlock (proc, {}) > 0.001); // still playing
+    {
+        juce::MidiBuffer off;
+        off.addEvent (juce::MidiMessage::noteOff (1, 72), 0);
+        processOneBlock (proc, off);
+    }
+    double stoppedRms = 0.0;
+    for (int i = 0; i < 10; ++i)
+        stoppedRms = processOneBlock (proc, {});
+    CHECK (stoppedRms < 1e-4); // silent well before the pattern would end
 
     // Melody off: the same key plays a single note again, and
     // Melody on with no pattern also falls back to a single
