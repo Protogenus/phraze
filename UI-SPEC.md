@@ -127,7 +127,7 @@ strip above the waveform.
   - Left: Label Scale Lock above dropdown showing
     Chromatic (▼).
   - Right: Label Key above dropdown showing just the note name,
-    e.g. C (▼). (The old "C0 - B0" text read like a range and hid
+    e.g. C (▼). (The old "C-1 - B-1" text read like a range and hid
     what the Key is; it now shows the note name only, so the two
     dropdowns read as one thing, e.g. "Major" + "G" = G Major.)
   - When Scale Lock is Chromatic the Key dropdown is greyed out
@@ -161,7 +161,7 @@ strip above the waveform.
     stored sample is already a trimmed region simply show that
     region as their full sample.
 - The keyboard has no keyswitch zone (removed 2026-11-28): every
-  key from C0 up is a vocal slice, and the scale lock (Major /
+  key from C-1 up is a vocal slice, and the scale lock (Major /
   Minor) filters the GUI keyboard and MIDI input. The Key is set
   via the dropdown only. Out-of-scale keys are greyed.
 - Root-note marker (added 2026-11-28): a small white diamond with

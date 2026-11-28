@@ -118,7 +118,7 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     // Scale Lock and Key live in a slim strip above the waveform.
     // Scale Lock is on the left, Key on the right. The Key
     // dropdown shows just the note name (C, D, E...) — the old
-    // "C0 - B0" text read like a range and hid what the Key is.
+    // "C-1 - B-1" text read like a range and hid what the Key is.
     // Together the two dropdowns read as one thing, e.g. "Major"
     // + "G" = G Major. The Key is set via this dropdown only.
     for (int i = 0; i < 12; ++i)

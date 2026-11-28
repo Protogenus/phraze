@@ -7,21 +7,21 @@
 //
 // SPEC.md §8.7: 40 white keys and 30 black keys, measured from the
 // mockup (about 6 octaves, artist-drawn — reproduce the count and
-// proportions exactly). C0 is at the left edge.
+// proportions exactly). C-1 is at the left edge.
 //
 // Behaviour (SPEC.md §5.3):
-//  - All keys (C0 and up) are vocal slices. Scale lock greys out
+//  - All keys (C-1 and up) are vocal slices. Scale lock greys out
 //    out-of-scale keys when Scale Lock is Major/Minor; all keys
 //    live when Chromatic. Out-of-scale keys do not trigger from
-//    the GUI. (The old blue keyswitch octave C0-B0 was removed:
+//    the GUI. (The old blue keyswitch octave C-1-B-1 was removed:
 //    the Key is set via the dropdown only.)
 //  - Keys light up purple when triggered (played from the GUI, a
 //    MIDI keyboard, or the FL piano roll).
 class PhrazeKeyboard : public juce::Component
 {
 public:
-    static constexpr int lowestNote = 12;  // C0
-    static constexpr int highestNote = 79; // G5
+    static constexpr int lowestNote = 12;  // C-1
+    static constexpr int highestNote = 79; // G4
     static constexpr int numWhiteKeys = 40;
     static constexpr int numBlackKeys = 30;
 
@@ -54,7 +54,7 @@ public:
     void mouseDrag (const juce::MouseEvent& e) override;
     void mouseUp (const juce::MouseEvent& e) override;
 
-    // MIDI note of the white key at index i (0 = C0).
+    // MIDI note of the white key at index i (0 = C-1).
     static int whiteKeyMidi (int whiteIndex)
     {
         static const int offsets[] = { 0, 2, 4, 5, 7, 9, 11 };

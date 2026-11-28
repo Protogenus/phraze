@@ -121,7 +121,7 @@ void runPluginRenderTests()
         tailRms = processOneBlock (proc, {});
     CHECK (tailRms < 1e-4);
 
-    // 4. MIDI 12 (C0) is a vocal note now, not a keyswitch: it
+    // 4. MIDI 12 (C-1) is a vocal note now, not a keyswitch: it
     // sounds, and it does not change the Key (the Key is set via
     // the dropdown / "key" parameter only).
     CHECK (processOneBlock (proc, noteOn (12)) > 0.01);
