@@ -99,6 +99,11 @@ public:
     std::shared_ptr<const juce::AudioBuffer<float>> getActiveSample() const { return activeSample; }
     double getActiveSampleRate() const { return activeSampleRate; }
 
+    // Playback position for the waveform display: the fraction of
+    // the trimmed sample the currently playing voice has reached
+    // (0.0-1.0), or -1 if no voice is playing.
+    double getPlaybackFraction() const;
+
     // Status text for the status bar.
     juce::String getStatusMessage() const;
     void setStatusMessage (const juce::String& message);

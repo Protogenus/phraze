@@ -31,7 +31,7 @@ Grid / Flex Structure:
 - Top Header Bar (full width): Brand logo/title on left, preset
   selector in center, action icon buttons on right.
 - Upper Workspace (3 columns): VOCAL LIBRARY (left, ~33%),
-  KEYSWITCH & SCALE (center, ~45%), TRANSPOSE / FORMANT
+  WAVEFORM (center, ~45%), TRANSPOSE / FORMANT
   (right, ~22%).
 - Lower Workspace (3 columns): VOICE CONTROLS (left, ~39%),
   MIX (center, ~21%), EFFECTS (right, ~40%).
@@ -84,34 +84,40 @@ Right — Utility Icon Buttons (3 square dark buttons):
     background and border, plus an × (remove/clear) button on
     the right.
 
-### B. KEYSWITCH & SCALE (Top-Center Panel)
+### B. WAVEFORM (Top-Center Panel)
 
-- Panel Header: < KEYSWITCH & SCALE (with a small < collapse/back
-  chevron).
-- Top Controls Row (2 dropdowns):
+**Replaces the KEYSWITCH & SCALE zone map (user decision,
+2026-11-28).** The user did not like the zone-map mini keyboard
+and asked for a waveform display instead. The Root Key and Scale
+Lock dropdowns are kept — they are functional controls — in a
+slim strip above the waveform.
+
+- Panel Header: WAVEFORM.
+- Top Controls Row (2 dropdowns, slim strip):
   - Left: Label Root Key (Keyswitch) above dropdown showing
     C0 - B0 (▼).
   - Right: Label Scale Lock above dropdown showing
     Chromatic (▼).
-- Zone Keyboard Display (3 octaves, C0 through C3):
-  - Divided into 3 color-coded zones, each with an overhead
-    label and colored underline bar:
-  - Blue zone (Octave C0–B0): Label Keyswitch in bright blue;
-    white and black keys tinted blue.
-  - Purple zone (Octave C1–B1): Label Vocal Slices in bright
-    purple/violet; white and black keys tinted purple.
-  - Green zone (Octave C2–C3, extending onto the C3 key):
-    Label Scale Locked in bright green; white and black keys
-    tinted green.
-  - Octave labels along bottom edge of keys: C0, C1, C2, C3
-    aligned under their respective C keys.
-- The zone map is a display of the first three octaves. The
-  playable keyboard extends the same split: C0–B0 keyswitches,
-  C1 and above vocal slices, with the scale lock applied to the
-  GUI keyboard per the Scale Lock dropdown (SPEC.md §5.3).
-- Green zone function (working interpretation, SPEC.md §8.9):
-  the scale reference — it shows which notes the current
-  Key/Scale allows, updating when Key or Scale changes.
+- Waveform Display (below the strip, fills the rest of the
+  panel):
+  - Shows the active (trimmed) sample's waveform, drawn in the
+    violet accent (#a855f7) on the dark panel background
+    (#0d0c14), with a centre line in the panel border colour.
+    Same palette, fonts, and rounded-corner style as the rest
+    of the faceplate.
+  - A white playback position line moves across the waveform
+    while a note is playing; hidden when nothing is playing.
+  - When no sample is loaded, shows the muted placeholder
+    text "No vocal loaded — import a file" centred in the
+    display.
+  - The active sample IS the trimmed region (SPEC.md §5.1.1:
+    only the trimmed region is stored), so the whole waveform
+    shown is the part that plays.
+- The keyboard split is unchanged (SPEC.md §5.3): C0–B0
+  keyswitches set the Key, C1 and above are vocal slices, and
+  the scale lock (Major / Minor) filters the GUI keyboard and
+  MIDI input. The bottom keyboard still shows the zones
+  (keyswitch octave tinted blue, out-of-scale keys greyed).
 
 ### C. TRANSPOSE & FORMANT (Top-Right Panel)
 
@@ -196,9 +202,9 @@ Right — Utility Icon Buttons (3 square dark buttons):
 Controls needed: Custom rotary knobs (with value readout boxes),
 vertical faders (with dB readouts), dropdown selects, steppers
 (0 st), drag-and-drop file zone + file list with active selection
-& delete ×, color-coded 3-octave zone keyboard (Keyswitch, Vocal
-Slices, Scale Locked), bottom playable/highlighted piano keyboard,
-preset bar, header icon buttons, and effects power toggle.
+& delete ×, waveform display with playback position line, bottom
+playable/highlighted piano keyboard, preset bar, header icon
+buttons, and effects power toggle.
 
 Exact text strings to include: PHRAZE, VOCAL INSTRUMENT, Default
 Preset, VOCAL LIBRARY, Drag & Drop Vocal Files, or, Browse...,

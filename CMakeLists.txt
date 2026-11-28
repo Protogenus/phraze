@@ -60,7 +60,7 @@ target_sources (PHRAZE PRIVATE
     Source/PluginEditor.cpp
     Source/PhrazeLookAndFeel.cpp
     Source/PhrazeKeyboard.cpp
-    Source/ZoneMap.cpp
+    Source/WaveformDisplay.cpp
     Source/ScaleLock.cpp
     Source/PresetManager.cpp
     Source/SoundbankManager.cpp

@@ -109,7 +109,11 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     sampleViewport.setScrollBarsShown (true, false);
     addAndMakeVisible (sampleViewport);
 
-    // ---- Keyswitch & Scale -------------------------------------------
+    // ---- Waveform ----------------------------------------------------
+    // Root Key and Scale Lock live in a slim strip above the
+    // waveform; the zone map is gone (replaced by the waveform,
+    // user decision 2026-11-28). Same ComboBox/label styling as
+    // the rest of the faceplate.
     for (int i = 0; i < 12; ++i)
         rootKeyBox.addItem (juce::String (ScaleLock::keyName (i)) + "0 - B0", i + 1);
     scaleBox.addItemList ({ "Chromatic", "Major", "Minor" }, 1);
@@ -122,7 +126,7 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     addAndMakeVisible (rootKeyBox);
     addAndMakeVisible (scaleLabel);
     addAndMakeVisible (scaleBox);
-    addAndMakeVisible (zoneMap);
+    addAndMakeVisible (waveformDisplay);
 
     // ---- Transpose / Formant -----------------------------------------
     auto stepTranspose = [this] (int delta)
@@ -331,7 +335,7 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
 
     // ---- Panels ------------------------------------------------------
     drawPanel (design (libraryX, upperY, libraryW, upperH), "VOCAL LIBRARY");
-    drawPanel (design (keyswitchX, upperY, keyswitchW, upperH), "< KEYSWITCH & SCALE");
+    drawPanel (design (keyswitchX, upperY, keyswitchW, upperH), "WAVEFORM");
     drawPanel (design (transposeX, upperY, transposeW, upperH), "");
     drawPanel (design (voiceX, lowerY, voiceW, lowerH), "VOICE CONTROLS");
     drawPanel (design (mixX, lowerY, mixW, lowerH), ""); // header drawn with the diamond below
@@ -441,7 +445,7 @@ void PhrazeAudioProcessorEditor::resized()
     rootKeyBox.setBounds (design (keyswitchX + 16, upperY + 54, 300, 36));
     scaleLabel.setBounds (design (keyswitchX + 332, upperY + 34, 300, 18));
     scaleBox.setBounds (design (keyswitchX + 332, upperY + 54, 300, 36));
-    zoneMap.setBounds (design (keyswitchX + 16, upperY + 108, 630, 240));
+    waveformDisplay.setBounds (design (keyswitchX + 16, upperY + 108, 630, 264));
 
     // Transpose / Formant.
     transposeValueLabel.setBounds (design (transposeX + 16, upperY + 34, 150, 36));
@@ -510,7 +514,7 @@ void PhrazeAudioProcessorEditor::timerCallback()
         keyboard.setActiveNotes (notes);
     }
 
-    // Key / Scale -> keyboard scale lock + zone map.
+    // Key / Scale -> keyboard scale lock.
     const int key = processor.getCurrentKey();
     const int scale = (int) *processor.apvts.getRawParameterValue ("scale");
     if (key != lastKey || scale != lastScale)
@@ -518,8 +522,13 @@ void PhrazeAudioProcessorEditor::timerCallback()
         lastKey = key;
         lastScale = scale;
         keyboard.setKeyAndScale (key, static_cast<ScaleLock::Scale> (scale));
-        zoneMap.setKeyAndScale (key, static_cast<ScaleLock::Scale> (scale));
     }
+
+    // Waveform: the active sample (setSample is a no-op when the
+    // sample has not changed) and the playback position. Both
+    // repaint only on a real change.
+    waveformDisplay.setSample (processor.getActiveSample(), processor.getActiveSampleRate());
+    waveformDisplay.setPlaybackFraction (processor.getPlaybackFraction());
 
     syncKeyParameter();
     updateReadouts();

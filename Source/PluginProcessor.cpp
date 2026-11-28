@@ -663,6 +663,25 @@ ScaleLock::Scale PhrazeAudioProcessor::getCurrentScale() const
     }
 }
 
+double PhrazeAudioProcessor::getPlaybackFraction() const
+{
+    // The first playing voice wins; the voice and dry synths play
+    // the same sample in lockstep, so either will do. -1 when
+    // nothing is playing. The voices are a fixed array (created
+    // at startup), so reading them from the message thread is
+    // safe; the fraction itself is an atomic.
+    for (int i = 0; i < voiceSynth.getNumVoices(); ++i)
+    {
+        if (auto* voice = dynamic_cast<PhrazeVoice*> (voiceSynth.getVoice (i)))
+        {
+            const float f = voice->getPlayheadFraction();
+            if (f >= 0.0f)
+                return (double) f;
+        }
+    }
+    return -1.0;
+}
+
 void PhrazeAudioProcessor::setActiveSound (std::shared_ptr<const juce::AudioBuffer<float>> buffer,
                                            double sampleRate, int rootNote,
                                            double trimStartSec, double trimEndSec)

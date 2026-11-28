@@ -4,7 +4,7 @@
 #include "PluginProcessor.h"
 #include "PhrazeLookAndFeel.h"
 #include "PhrazeKeyboard.h"
-#include "ZoneMap.h"
+#include "WaveformDisplay.h"
 #include "TrimView.h"
 
 // PHRAZE — Vocal Instrument. The editor.
@@ -113,12 +113,16 @@ private:
     std::vector<juce::File> shownSamples;
     juce::File selectedSampleFile;
 
-    // Keyswitch & Scale.
+    // Waveform panel: the loaded sample's waveform, with the Root
+    // Key and Scale Lock controls in a slim strip above it. The
+    // Keyswitch & Scale zone map was replaced by the waveform
+    // (user decision, 2026-11-28); the dropdowns are kept because
+    // they are functional controls.
     juce::Label rootKeyLabel { {}, "Root Key (Keyswitch)" };
     juce::ComboBox rootKeyBox;
     juce::Label scaleLabel { {}, "Scale Lock" };
     juce::ComboBox scaleBox;
-    ZoneMap zoneMap;
+    WaveformDisplay waveformDisplay;
 
     // Transpose / Formant.
     juce::Label transposeValueLabel { {}, "0 st" };

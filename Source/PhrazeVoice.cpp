@@ -85,6 +85,7 @@ void PhrazeVoice::finishVoice()
 {
     currentSound = nullptr;
     noteIsOn = false;
+    playheadFraction.store (-1.0f);
     clearCurrentNote();
     adsr.reset();
 }
@@ -182,6 +183,16 @@ void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
     }
 
     lastRatio = currentRatio;
+
+    // Playback position for the editor's waveform display.
+    if (currentSound != nullptr)
+    {
+        const double span = (double) (currentSound->trimEndSamples - currentSound->trimStartSamples);
+        playheadFraction.store (span > 0.0
+            ? (float) juce::jlimit (0.0, 1.0,
+                (sourcePosition - (double) currentSound->trimStartSamples) / span)
+            : 0.0f);
+    }
 
     if (! noteIsOn && ! adsr.isActive())
         finishVoice();

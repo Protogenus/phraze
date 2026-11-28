@@ -90,6 +90,13 @@ public:
                           int startSample, int numSamples) override;
     void setCurrentPlaybackSampleRate (double newRate) override;
 
+    // Playback position for the editor's waveform display: the
+    // fraction of the trimmed sample played (0.0-1.0), or -1 when
+    // this voice is not playing. Written on the audio thread,
+    // read on the message thread (atomic, so it is safe).
+    float getPlayheadFraction() const { return playheadFraction.load(); }
+    bool isPlaying() const { return playheadFraction.load() >= 0.0f; }
+
 private:
     double getTargetRatio() const;
     void updateAdsr();
@@ -112,6 +119,10 @@ private:
     int currentNote = -1;
     float velocity = 0.0f;
     bool noteIsOn = false;
+
+    // Playback fraction for the waveform display (0.0-1.0, or -1
+    // when not playing). Updated on the audio thread.
+    std::atomic<float> playheadFraction { -1.0f };
 
     FormantFilter formantL, formantR;
 
