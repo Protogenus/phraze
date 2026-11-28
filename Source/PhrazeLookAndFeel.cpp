@@ -131,17 +131,23 @@ void PhrazeLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w
                                 trackW * 0.5f);
     }
 
-    // The thumb: a horizontal bar sitting ON the track (SPEC.md
-    // §8.8 — no gap, no floating cap).
+    // The thumb: a solid, chunky handle that reads as a grabbable
+    // slider element, not part of the fill line. The old thumb was
+    // a thin 11 px bar that blended into the glowing fill, so the
+    // faders looked like just a coloured line. This one is wider,
+    // taller, near-white with a strong purple edge and a grip line.
     const float thumbY = top + (1.0f - sliderPos) * trackH;
-    const float thumbW = (float) width * 0.62f;
-    const float thumbH = 11.0f;
-    juce::ColourGradient thumbGradient (juce::Colour (0xffd9d4f5), centreX, thumbY - thumbH * 0.5f,
-                                        juce::Colour (0xff6d6390), centreX, thumbY + thumbH * 0.5f, false);
+    const float thumbW = (float) width * 0.82f;
+    const float thumbH = 20.0f;
+    juce::ColourGradient thumbGradient (juce::Colour (0xfff2f0ff), centreX, thumbY - thumbH * 0.5f,
+                                        juce::Colour (0xffb9aee0), centreX, thumbY + thumbH * 0.5f, false);
     g.setGradientFill (thumbGradient);
-    g.fillRoundedRectangle (centreX - thumbW * 0.5f, thumbY - thumbH * 0.5f, thumbW, thumbH, 3.0f);
-    g.setColour (accentBright.withAlpha (0.6f));
-    g.drawRoundedRectangle (centreX - thumbW * 0.5f, thumbY - thumbH * 0.5f, thumbW, thumbH, 3.0f, 1.0f);
+    g.fillRoundedRectangle (centreX - thumbW * 0.5f, thumbY - thumbH * 0.5f, thumbW, thumbH, 4.0f);
+    g.setColour (accentBright);
+    g.drawRoundedRectangle (centreX - thumbW * 0.5f, thumbY - thumbH * 0.5f, thumbW, thumbH, 4.0f, 1.5f);
+    // Grip line across the middle of the handle.
+    g.setColour (accentPurple.withAlpha (0.85f));
+    g.fillRoundedRectangle (centreX - thumbW * 0.28f, thumbY - 1.0f, thumbW * 0.56f, 2.0f, 1.0f);
 
     juce::ignoreUnused (minSliderPos, maxSliderPos);
 }
