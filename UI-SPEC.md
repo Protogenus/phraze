@@ -1,0 +1,221 @@
+# PHRAZE — VOCAL INSTRUMENT: UI Specification
+
+**Source:** user's structured specification, 2026-11-28, reproduced
+here so the build can follow it without needing OCR.
+**Mockup file:** `~/workspace/voxana-re/work/ui/PHRAZE-mockup-final-ui.png`
+(1536×1024). Design size 1536×1024 (3:2).
+**Status:** authoritative for layout, labels, states, and styling.
+Where this file and SPEC.md §8 disagree, this file wins for the UI.
+
+**Change applied (user decision, 2026-11-28):** the Voice Controls
+knobs read Pitch, Glide, **Attack, Release** — not Expression /
+Randomize as in the original mockup. Same positions, size, style.
+See §4A and the note at the end of §6.
+
+**Golden rule (user decision, 2026-11-28):** no demos, toys,
+mockups, placeholders, example data, or fake UI elements. The
+mockup's example `.wav` filenames are OCR/mockup info — ignore
+them completely, never add them in any form. The library ships
+empty and shows only files the user adds. The "five rows" in the
+mockup is an example count, not a fixed count.
+
+## 1. Overall Aesthetic & Layout Skeleton
+
+Theme: Dark futuristic/cyberpunk audio plugin UI with deep
+charcoal/obsidian panels (#0d0c14–#1c192b), subtle metallic/beveled
+borders, and glowing violet/purple (#8b5cf6 / #a855f7), blue
+(#3b82f6), and lime/chartreuse green (#84cc16) accents.
+
+Grid / Flex Structure:
+
+- Top Header Bar (full width): Brand logo/title on left, preset
+  selector in center, action icon buttons on right.
+- Upper Workspace (3 columns): VOCAL LIBRARY (left, ~33%),
+  KEYSWITCH & SCALE (center, ~45%), TRANSPOSE / FORMANT
+  (right, ~22%).
+- Lower Workspace (3 columns): VOICE CONTROLS (left, ~39%),
+  MIX (center, ~21%), EFFECTS (right, ~40%).
+- Full-Width Virtual Piano Keyboard (spanning bottom above
+  status bar).
+- Bottom Status Bar (compact single row).
+
+## 2. Top Header Bar
+
+Left — Logo & Title:
+
+- Icon: Vertical soundwave/equalizer bars in a gradient from
+  cyan/blue to purple/pink.
+- Title text: PHRAZE (wide/futuristic geometric sans-serif,
+  uppercase, light/white).
+- Subtitle text: VOCAL INSTRUMENT (small tracked-out uppercase
+  underneath).
+
+Center — Preset Bar:
+
+- Previous preset button (◀) and Next preset button (▶) on the
+  left of the selector.
+- Dropdown select box showing "Default Preset" with a down
+  arrow (▼).
+
+Right — Utility Icon Buttons (3 square dark buttons):
+
+- Save (floppy disk icon)
+- Delete (trash can icon)
+- Settings (gear icon)
+
+## 3. Upper Workspace
+
+### A. VOCAL LIBRARY (Top-Left Panel)
+
+- Panel Header: Folder icon + VOCAL LIBRARY.
+- Left Sub-box — Dropzone:
+  - Folder icon above centered text: Drag & Drop Vocal Files
+  - or
+  - Button below: Browse... (dark bordered button).
+- Right Sub-box — Sample List:
+  - Rows, each with a music note icon on the left and a .wav
+    filename, for files the user has added. The list ships
+    empty — on first open there are no rows, only the dropzone.
+  - The mockup shows example filenames in the list. Ignore them
+    completely — they are OCR/mockup info, not content, and must
+    never be added to the product in any form. Rows show only
+    files the user adds, under their real filenames.
+  - Selected/Active row highlighted with a glowing purple/violet
+    background and border, plus an × (remove/clear) button on
+    the right.
+
+### B. KEYSWITCH & SCALE (Top-Center Panel)
+
+- Panel Header: < KEYSWITCH & SCALE (with a small < collapse/back
+  chevron).
+- Top Controls Row (2 dropdowns):
+  - Left: Label Root Key (Keyswitch) above dropdown showing
+    C0 - B0 (▼).
+  - Right: Label Scale Lock above dropdown showing
+    Chromatic (▼).
+- Zone Keyboard Display (3 octaves, C0 through C3):
+  - Divided into 3 color-coded zones, each with an overhead
+    label and colored underline bar:
+  - Blue zone (Octave C0–B0): Label Keyswitch in bright blue;
+    white and black keys tinted blue.
+  - Purple zone (Octave C1–B1): Label Vocal Slices in bright
+    purple/violet; white and black keys tinted purple.
+  - Green zone (Octave C2–C3, extending onto the C3 key):
+    Label Scale Locked in bright green; white and black keys
+    tinted green.
+  - Octave labels along bottom edge of keys: C0, C1, C2, C3
+    aligned under their respective C keys.
+- The zone map is a display of the first three octaves. The
+  playable keyboard extends the same split: C0–B0 keyswitches,
+  C1 and above vocal slices, with the scale lock applied to the
+  GUI keyboard per the Scale Lock dropdown (SPEC.md §5.3).
+- Green zone function (working interpretation, SPEC.md §8.9):
+  the scale reference — it shows which notes the current
+  Key/Scale allows, updating when Key or Scale changes.
+
+### C. TRANSPOSE & FORMANT (Top-Right Panel)
+
+- Top Section — TRANSPOSE:
+  - Header: TRANSPOSE
+  - Value display box: 0 st on the left, paired with a stacked
+    up/down stepper button (▲ / ▼) on the right.
+- Bottom Section — FORMANT:
+  - Header: FORMANT
+  - Large dark rotary knob with a glowing purple/blue ring arc
+    and indicator line.
+  - Value readout box below knob: 0.00.
+
+## 4. Lower Workspace
+
+### A. VOICE CONTROLS (Bottom-Left Panel)
+
+- Panel Header: VOICE CONTROLS
+- Four Rotary Knobs arranged evenly in a row. Each has a label
+  above, a dark metallic rotary knob with a glowing purple/violet
+  arc ring, and a readout box below:
+  - Pitch — readout: 0 st
+  - Glide — readout: 50 ms
+  - Attack — readout: 2 ms
+  - Release — readout: 120 ms
+- **Updated version (user decision, 2026-11-28):** the mockup
+  showed Expression (100 %) and Randomize (0 %) in the last two
+  slots. They are replaced by Attack (2 ms) and Release
+  (120 ms). Same positions, size, style — only labels, values,
+  and functions change. Expression and Randomize are removed
+  from the product entirely.
+
+### B. MIX (Bottom-Center Panel)
+
+- Panel Header: Small diamond/circle icon + MIX
+- Three Vertical Faders (Sliders) side-by-side. Each has a label
+  above, a vertical slot with a glowing purple/violet fill bar
+  and horizontal fader thumb, and a dB readout box below:
+  - Dry — fader near bottom, readout: -∞ dB
+  - Voice — fader near middle/upper-middle, readout: 0.0 dB
+  - Reverb — fader slightly below middle, readout: -6.0 dB
+- The fader thumb sits ON the slot (connected, no gap) — the
+  mockup render shows the slider tops detached; that is an
+  artefact to correct, not copy (SPEC.md §8.8).
+
+### C. EFFECTS (Bottom-Right Panel)
+
+- Panel Header: EFFECTS on the left; power toggle button
+  (glowing purple power icon in a dark rounded square) on the
+  top-right.
+- Split into Two Sub-columns by a vertical divider line:
+  - Left Sub-column — Reverb:
+    - Sub-label: Reverb
+    - Dropdown select: Hall (▼)
+    - Two smaller rotary knobs below with glowing purple rings
+      and readout boxes: Mix — 35 %; Size — 60 %
+  - Right Sub-column — Delay:
+    - Sub-label: Delay
+    - Dropdown select: 1/4 Dotted (▼)
+    - Two smaller rotary knobs below with glowing purple rings
+      and readout boxes: Mix — 25 %; Feedback — 35 %
+
+## 5. Bottom Piano Keyboard & Status Bar
+
+- Virtual Piano Strip:
+  - Wide multi-octave piano keyboard with standard white keys
+    and raised black keys. Measured from the mockup: 40 white
+    keys and 30 black keys (about 6 octaves, artist-drawn —
+    reproduce the count and proportions exactly).
+  - Several adjacent keys in the lower-middle section (E through
+    B / C area) are illuminated in glowing purple/lavender to
+    indicate active/triggered or mapped notes. In the build:
+    keys light up purple when triggered, and the mapped vocal
+    range shows a subtle purple tint.
+- Status Bar (bottom strip):
+  - Left: Glowing purple indicator dot + Ready
+  - Right: Radio/dot indicator + MIDI Learn, followed by
+    Voices: 16
+
+## 6. Quick Summary Checklist
+
+Controls needed: Custom rotary knobs (with value readout boxes),
+vertical faders (with dB readouts), dropdown selects, steppers
+(0 st), drag-and-drop file zone + file list with active selection
+& delete ×, color-coded 3-octave zone keyboard (Keyswitch, Vocal
+Slices, Scale Locked), bottom playable/highlighted piano keyboard,
+preset bar, header icon buttons, and effects power toggle.
+
+Exact text strings to include: PHRAZE, VOCAL INSTRUMENT, Default
+Preset, VOCAL LIBRARY, Drag & Drop Vocal Files, or, Browse...,
+KEYSWITCH & SCALE, Root Key (Keyswitch), C0 - B0, Scale Lock,
+Chromatic, Keyswitch, Vocal Slices, Scale Locked, C0, C1, C2, C3,
+TRANSPOSE, 0 st, FORMANT, 0.00, VOICE CONTROLS, Pitch, Glide,
+50 ms, Attack, 2 ms, Release, 120 ms, MIX, Dry, -∞ dB, Voice,
+0.0 dB, Reverb, -6.0 dB, EFFECTS, Hall, Mix, 35 %, Size, 60 %,
+Delay, 1/4 Dotted, 25 %, Feedback, Ready, MIDI Learn,
+Voices: 16.
+
+File-list row filenames: none are shipped. The mockup's example
+filenames are OCR/mockup info — ignore them completely, never add
+them. The library ships empty; rows show only files the user adds,
+under their real filenames.
+
+Knob rules (SPEC.md §8.8): every knob has exactly ONE indicator
+notch — a single line on the knob face. The mockup render shows
+multiple notches on some knobs; those are artefacts. Do not
+reproduce them.

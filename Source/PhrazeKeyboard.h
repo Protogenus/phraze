@@ -1,0 +1,74 @@
+#pragma once
+
+#include <JuceHeader.h>
+#include "ScaleLock.h"
+
+// PhrazeKeyboard — the full-width bottom piano keyboard.
+//
+// SPEC.md §8.7: 40 white keys and 30 black keys, measured from the
+// mockup (about 6 octaves, artist-drawn — reproduce the count and
+// proportions exactly). C0 is at the left edge, matching the zone
+// map. White keys are lavender (#ad9acf), black keys near-black.
+//
+// Behaviour (SPEC.md §5.3):
+//  - C0-B0 (MIDI 12-23) are keyswitch root notes: they set the Key
+//    and make no sound. Marked blue; the current root is bright.
+//  - C1 and up are vocal slices. Scale lock greys out out-of-scale
+//    keys when Scale Lock is Major/Minor; all keys live when
+//    Chromatic. Out-of-scale keys do not trigger from the GUI.
+//  - Keys light up purple when triggered (played from the GUI, a
+//    MIDI keyboard, or the FL piano roll).
+class PhrazeKeyboard : public juce::Component
+{
+public:
+    static constexpr int lowestNote = 12;  // C0
+    static constexpr int highestNote = 79; // G5
+    static constexpr int numWhiteKeys = 40;
+    static constexpr int numBlackKeys = 30;
+
+    using MidiCallback = std::function<void (const juce::MidiMessage&)>;
+
+    PhrazeKeyboard();
+
+    void setMidiCallback (MidiCallback callback) { onMidi = std::move (callback); }
+
+    // The notes currently sounding (from the processor), for the
+    // purple illumination.
+    void setActiveNotes (const std::set<int>& notes);
+
+    // Key (0-11) and Scale Lock, for the scale greying and the
+    // keyswitch root highlight.
+    void setKeyAndScale (int key, ScaleLock::Scale scale);
+
+    void paint (juce::Graphics& g) override;
+    void mouseDown (const juce::MouseEvent& e) override;
+    void mouseDrag (const juce::MouseEvent& e) override;
+    void mouseUp (const juce::MouseEvent& e) override;
+
+    // MIDI note of the white key at index i (0 = C0).
+    static int whiteKeyMidi (int whiteIndex)
+    {
+        static const int offsets[] = { 0, 2, 4, 5, 7, 9, 11 };
+        return lowestNote + (whiteIndex / 7) * 12 + offsets[whiteIndex % 7];
+    }
+
+private:
+    int noteAtPoint (juce::Point<int> point) const;
+    bool isNoteEnabled (int midiNote) const;
+    juce::Rectangle<float> whiteKeyBounds (int whiteIndex) const;
+    juce::Rectangle<float> blackKeyBounds (int whiteIndex) const; // black key after whiteIndex, if any
+    static bool hasBlackKeyAfter (int whiteIndex)
+    {
+        const int degree = whiteIndex % 7;
+        return degree == 0 || degree == 1 || degree == 3 || degree == 4 || degree == 5;
+    }
+
+    void noteOn (int midiNote);
+    void noteOff (int midiNote);
+
+    MidiCallback onMidi;
+    std::set<int> activeNotes;
+    int currentKey = 0;
+    ScaleLock::Scale currentScale = ScaleLock::Scale::Chromatic;
+    int heldNote = -1;
+};

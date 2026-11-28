@@ -1,0 +1,1192 @@
+#include "PluginEditor.h"
+
+// Design grid (1536x1024, UI-SPEC.md). All bounds are in this
+// grid and scaled to the window by design().
+namespace PhrazeLayout
+{
+    constexpr int W = 1536, H = 1024;
+    constexpr int margin = 16, gap = 16;
+
+    // Header bar.
+    constexpr int headerY = 8, headerH = 56;
+
+    // Upper workspace: Vocal Library 33%, Keyswitch & Scale 45%,
+    // Transpose/Formant 22%.
+    constexpr int upperY = 76, upperH = 388;
+    constexpr int libraryX = 16,   libraryW = 486;
+    constexpr int keyswitchX = 518, keyswitchW = 662;
+    constexpr int transposeX = 1196, transposeW = 324;
+
+    // Lower workspace: Voice Controls 39%, Mix 21%, Effects 40%.
+    constexpr int lowerY = 476, lowerH = 288;
+    constexpr int voiceX = 16,  voiceW = 574;
+    constexpr int mixX = 606,   mixW = 309;
+    constexpr int effectsX = 931, effectsW = 589;
+
+    // Keyboard + status bar.
+    constexpr int keyboardY = 776, keyboardH = 184;
+    constexpr int statusY = 972, statusH = 44;
+}
+
+using namespace PhrazeLayout;
+
+//======================================================================
+// Editor
+
+PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
+    : AudioProcessorEditor (&p), processor (p)
+{
+    setLookAndFeel (&lookAndFeel);
+    setSize (W, H);
+    setResizable (true, true);
+    setResizeLimits (768, 512, 3072, 2048);
+    if (auto* constrainer = getConstrainer())
+        constrainer->setFixedAspectRatio (1.5f);
+
+    auto& apvts = processor.apvts;
+
+    // ---- Header ------------------------------------------------------
+    presetPrevButton.onClick = [this]
+    {
+        const int index = processor.getPresets().navigate (-1);
+        if (index >= 0) processor.loadPresetAtIndex (index);
+        refreshPresetMenuButton();
+    };
+    presetNextButton.onClick = [this]
+    {
+        const int index = processor.getPresets().navigate (1);
+        if (index >= 0) processor.loadPresetAtIndex (index);
+        refreshPresetMenuButton();
+    };
+    presetMenuButton.onClick = [this] { showPresetMenu(); };
+    saveButton.onClick = [this] { saveCurrentPreset(); };
+    deleteButton.onClick = [this] { deleteCurrentPreset(); };
+    settingsButton.onClick = [this] { showSettingsMenu(); };
+
+    addAndMakeVisible (presetPrevButton);
+    addAndMakeVisible (presetNextButton);
+    addAndMakeVisible (presetMenuButton);
+    addAndMakeVisible (saveButton);
+    addAndMakeVisible (deleteButton);
+    addAndMakeVisible (settingsButton);
+
+    // ---- Vocal Library ----------------------------------------------
+    browseButton.onClick = [this]
+    {
+        fileChooser = std::make_unique<juce::FileChooser> (
+            "Import a vocal file", juce::File(), "*.wav;*.aif;*.aiff;*.flac");
+        fileChooser->launchAsync (juce::FileBrowserComponent::openMode
+                                      | juce::FileBrowserComponent::canSelectFiles,
+                                  [this] (const juce::FileChooser& chooser)
+                                  {
+                                      const auto file = chooser.getResult();
+                                      if (file.existsAsFile())
+                                          startImport (file);
+                                  });
+    };
+    addAndMakeVisible (dropzone);
+    addAndMakeVisible (browseButton);
+    sampleViewport.setViewedComponent (&sampleList, false);
+    sampleViewport.setScrollBarsShown (true, false);
+    addAndMakeVisible (sampleViewport);
+
+    // ---- Keyswitch & Scale -------------------------------------------
+    for (int i = 0; i < 12; ++i)
+        rootKeyBox.addItem (juce::String (ScaleLock::keyName (i)) + "0 - B0", i + 1);
+    scaleBox.addItemList ({ "Chromatic", "Major", "Minor" }, 1);
+
+    rootKeyLabel.setFont (juce::Font (juce::FontOptions (13.0f)));
+    rootKeyLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textMuted);
+    scaleLabel.setFont (juce::Font (juce::FontOptions (13.0f)));
+    scaleLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textMuted);
+    addAndMakeVisible (rootKeyLabel);
+    addAndMakeVisible (rootKeyBox);
+    addAndMakeVisible (scaleLabel);
+    addAndMakeVisible (scaleBox);
+    addAndMakeVisible (zoneMap);
+
+    // ---- Transpose / Formant -----------------------------------------
+    auto stepTranspose = [this] (int delta)
+    {
+        auto* param = processor.apvts.getParameter ("transpose");
+        const float current = *processor.apvts.getRawParameterValue ("transpose");
+        const float next = juce::jlimit (-12.0f, 12.0f, current + (float) delta);
+        param->setValueNotifyingHost (param->getNormalisableRange().convertTo0to1 (next));
+    };
+    transposeUpButton.onClick = [stepTranspose] { stepTranspose (1); };
+    transposeDownButton.onClick = [stepTranspose] { stepTranspose (-1); };
+    transposeValueLabel.setFont (juce::Font (juce::FontOptions (16.0f, juce::Font::bold)));
+    transposeValueLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textLight);
+    transposeValueLabel.setJustificationType (juce::Justification::centred);
+    addAndMakeVisible (transposeValueLabel);
+    addAndMakeVisible (transposeUpButton);
+    addAndMakeVisible (transposeDownButton);
+    addAndMakeVisible (formantKnob);
+    formantValueLabel.setFont (juce::Font (juce::FontOptions (14.0f)));
+    formantValueLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textLight);
+    formantValueLabel.setJustificationType (juce::Justification::centred);
+    addAndMakeVisible (formantValueLabel);
+
+    // ---- Knobs, sliders, combos --------------------------------------
+    auto setupKnob = [this] (juce::Slider& knob, const juce::String& paramId, float defaultValue)
+    {
+        knob.setSliderStyle (juce::Slider::RotaryVerticalDrag);
+        knob.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        knob.setDoubleClickReturnValue (true, defaultValue);
+        addAndMakeVisible (knob);
+        learnableControls[&knob] = paramId;
+        knob.addMouseListener (this, false);
+    };
+    auto setupFader = [this] (juce::Slider& slider, const juce::String& paramId, float defaultValue)
+    {
+        slider.setSliderStyle (juce::Slider::LinearVertical);
+        slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        slider.setDoubleClickReturnValue (true, defaultValue);
+        addAndMakeVisible (slider);
+        learnableControls[&slider] = paramId;
+        slider.addMouseListener (this, false);
+    };
+
+    setupKnob (formantKnob, "formant", 0.0f);
+    setupKnob (pitchKnob, "pitch", 0.0f);
+    setupKnob (glideKnob, "glide", 50.0f);
+    setupKnob (attackKnob, "attack", 2.0f);
+    setupKnob (releaseKnob, "release", 120.0f);
+    setupKnob (reverbMixKnob, "reverbMix", 35.0f);
+    setupKnob (reverbSizeKnob, "reverbSize", 60.0f);
+    setupKnob (delayMixKnob, "delayMix", 25.0f);
+    setupKnob (delayFeedbackKnob, "delayFeedback", 35.0f);
+
+    setupFader (drySlider, "dryLevel", -60.0f);
+    setupFader (voiceSlider, "voiceLevel", 0.0f);
+    setupFader (reverbSlider, "reverbLevel", -6.0f);
+
+    reverbTypeBox.addItemList ({ "Hall", "Room", "Plate" }, 1);
+    for (const auto& t : PhrazeAudioProcessor::getDelayTimes())
+        delayTimeBox.addItem (t.first, delayTimeBox.getNumItems() + 1);
+    addAndMakeVisible (reverbTypeBox);
+    addAndMakeVisible (delayTimeBox);
+
+    effectsPowerButton.setClickingTogglesState (true);
+    addAndMakeVisible (effectsPowerButton);
+
+    for (auto* label : { &pitchValueLabel, &glideValueLabel, &attackValueLabel, &releaseValueLabel,
+                         &dryValueLabel, &voiceValueLabel, &reverbValueLabel,
+                         &reverbMixValueLabel, &reverbSizeValueLabel,
+                         &delayMixValueLabel, &delayFeedbackValueLabel })
+    {
+        // DejaVu Sans contains the ∞ glyph used by the Mix readouts
+        // ("-∞ dB"); the Linux default font (Noto Sans) does not.
+        // On systems without DejaVu Sans this falls back to the
+        // default font, which also contains it (e.g. Segoe UI).
+        label->setFont (juce::Font ("DejaVu Sans", 14.0f, juce::Font::plain));
+        label->setColour (juce::Label::textColourId, PhrazeLookAndFeel::textLight);
+        label->setJustificationType (juce::Justification::centred);
+        addAndMakeVisible (label);
+    }
+
+    // ---- Keyboard + status bar ---------------------------------------
+    keyboard.setMidiCallback ([this] (const juce::MidiMessage& m) { processor.injectMidi (m); });
+    addAndMakeVisible (keyboard);
+
+    statusLabel.setFont (juce::Font (juce::FontOptions (14.0f)));
+    statusLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textLight);
+    addAndMakeVisible (statusLabel);
+
+    midiLearnButton.setClickingTogglesState (true);
+    midiLearnButton.onClick = [this]
+    {
+        const bool armed = midiLearnButton.getToggleState();
+        processor.setMidiLearnArmed (armed);
+        if (armed)
+            processor.setStatusMessage ("MIDI Learn: click a control");
+    };
+    addAndMakeVisible (midiLearnButton);
+
+    voicesLabel.setFont (juce::Font (juce::FontOptions (14.0f)));
+    voicesLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textMuted);
+    voicesLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (voicesLabel);
+
+    // ---- APVTS attachments -------------------------------------------
+    pitchAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "pitch", pitchKnob);
+    glideAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "glide", glideKnob);
+    attackAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "attack", attackKnob);
+    releaseAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "release", releaseKnob);
+    formantAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "formant", formantKnob);
+    dryAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "dryLevel", drySlider);
+    voiceAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "voiceLevel", voiceSlider);
+    reverbAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "reverbLevel", reverbSlider);
+    reverbMixAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "reverbMix", reverbMixKnob);
+    reverbSizeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "reverbSize", reverbSizeKnob);
+    delayMixAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "delayMix", delayMixKnob);
+    delayFeedbackAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "delayFeedback", delayFeedbackKnob);
+
+    rootKeyAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, "key", rootKeyBox);
+    scaleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, "scale", scaleBox);
+    reverbTypeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, "reverbType", reverbTypeBox);
+    delayTimeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, "delayTime", delayTimeBox);
+    effectsPowerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "effectsOn", effectsPowerButton);
+
+    refreshPresetMenuButton();
+    refreshSampleList();
+    startTimerHz (30);
+
+    // Ask about the soundbank location once, after the editor opens.
+    juce::MessageManager::callAsync ([this] { checkSoundbankState(); });
+}
+
+PhrazeAudioProcessorEditor::~PhrazeAudioProcessorEditor()
+{
+    setLookAndFeel (nullptr);
+}
+
+juce::Rectangle<int> PhrazeAudioProcessorEditor::design (int x, int y, int w, int h) const
+{
+    const float sx = (float) getWidth() / (float) W;
+    const float sy = (float) getHeight() / (float) H;
+    return { (int) (x * sx), (int) (y * sy), (int) (w * sx), (int) (h * sy) };
+}
+
+//======================================================================
+// Painting — the static faceplate chrome (panels, headers, logo).
+
+void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+
+    // Background: near-black with a deep purple glow at the top.
+    g.fillAll (juce::Colour (0xff0a0910));
+    juce::ColourGradient glow (juce::Colour (0xff2a1a4d).withAlpha (0.55f), bounds.getCentreX(), 0.0f,
+                               juce::Colours::transparentBlack, bounds.getCentreX(), bounds.getHeight() * 0.45f, false);
+    g.setGradientFill (glow);
+    g.fillRect (bounds);
+
+    auto drawPanel = [&] (const juce::Rectangle<int>& panel, const juce::String& header)
+    {
+        const auto r = panel.toFloat();
+        g.setColour (PhrazeLookAndFeel::panelBg);
+        g.fillRoundedRectangle (r, 10.0f);
+        g.setColour (PhrazeLookAndFeel::panelBorder);
+        g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
+        // Soft purple glow along the top edge.
+        g.setColour (PhrazeLookAndFeel::accentPurple.withAlpha (0.35f));
+        g.drawLine (r.getX() + 12.0f, r.getY() + 1.0f, r.getRight() - 12.0f, r.getY() + 1.0f, 1.5f);
+
+        if (header.isNotEmpty())
+        {
+            g.setColour (PhrazeLookAndFeel::textMuted);
+            g.setFont (PhrazeLookAndFeel::headerFont (13));
+            g.drawText (header, panel.getX() + 16, panel.getY() + 10, panel.getWidth() - 32, 18,
+                        juce::Justification::centredLeft, true);
+        }
+    };
+
+    // ---- Logo --------------------------------------------------------
+    {
+        const float lx = 24.0f * (float) getWidth() / (float) W;
+        const float ly = 14.0f * (float) getHeight() / (float) H;
+        const float barW = 7.0f * (float) getWidth() / (float) W;
+        const float heights[] = { 18.0f, 34.0f, 26.0f, 40.0f, 22.0f };
+        const juce::Colour barColours[] = {
+            juce::Colour (0xff22d3ee), juce::Colour (0xff3b82f6), juce::Colour (0xff8b5cf6),
+            juce::Colour (0xffa855f7), juce::Colour (0xffec4899),
+        };
+        for (int i = 0; i < 5; ++i)
+        {
+            g.setColour (barColours[i]);
+            const float h = heights[i] * (float) getHeight() / (float) H;
+            g.fillRoundedRectangle (lx + i * (barW + 3.0f), ly + 40.0f * (float) getHeight() / (float) H - h,
+                                    barW, h, 2.0f);
+        }
+
+        g.setColour (juce::Colours::white);
+        g.setFont (PhrazeLookAndFeel::titleFont (30));
+        g.drawText ("PHRAZE", 92 * (float) getWidth() / (float) W, 10 * (float) getHeight() / (float) H,
+                    300, 30, juce::Justification::centredLeft, true);
+        g.setColour (PhrazeLookAndFeel::textMuted);
+        g.setFont (PhrazeLookAndFeel::headerFont (11));
+        g.drawText ("VOCAL INSTRUMENT", 92 * (float) getWidth() / (float) W, 40 * (float) getHeight() / (float) H,
+                    300, 16, juce::Justification::centredLeft, true);
+    }
+
+    // ---- Panels ------------------------------------------------------
+    drawPanel (design (libraryX, upperY, libraryW, upperH), "VOCAL LIBRARY");
+    drawPanel (design (keyswitchX, upperY, keyswitchW, upperH), "< KEYSWITCH & SCALE");
+    drawPanel (design (transposeX, upperY, transposeW, upperH), "");
+    drawPanel (design (voiceX, lowerY, voiceW, lowerH), "VOICE CONTROLS");
+    drawPanel (design (mixX, lowerY, mixW, lowerH), ""); // header drawn with the diamond below
+    drawPanel (design (effectsX, lowerY, effectsW, lowerH), "EFFECTS");
+
+    // Transpose / Formant headers (inside the shared panel).
+    g.setColour (PhrazeLookAndFeel::textMuted);
+    g.setFont (PhrazeLookAndFeel::headerFont (13));
+    g.drawText ("TRANSPOSE", design (transposeX + 16, upperY + 10, 200, 18),
+                juce::Justification::centredLeft, true);
+    g.drawText ("FORMANT", design (transposeX + 16, upperY + 108, 200, 18),
+                juce::Justification::centredLeft, true);
+
+    // Voice Controls knob labels.
+    g.setFont (PhrazeLookAndFeel::headerFont (13));
+    auto knobLabel = [&] (const juce::Slider& knob, const juce::String& text)
+    {
+        const auto kb = knob.getBounds();
+        g.drawText (text, kb.getX(), kb.getY() - 26, kb.getWidth(), 18,
+                    juce::Justification::centred, true);
+    };
+    knobLabel (pitchKnob, "Pitch");
+    knobLabel (glideKnob, "Glide");
+    knobLabel (attackKnob, "Attack");
+    knobLabel (releaseKnob, "Release");
+
+    // Mix slider labels.
+    auto faderLabel = [&] (const juce::Slider& slider, const juce::String& text)
+    {
+        const auto sb = slider.getBounds();
+        g.drawText (text, sb.getX(), sb.getY() - 26, sb.getWidth(), 18,
+                    juce::Justification::centred, true);
+    };
+    faderLabel (drySlider, "Dry");
+    faderLabel (voiceSlider, "Voice");
+    faderLabel (reverbSlider, "Reverb");
+
+    // Effects sub-labels and divider.
+    g.drawText ("Reverb", design (effectsX + 16, lowerY + 36, 200, 18),
+                juce::Justification::centredLeft, true);
+    g.drawText ("Delay", design (effectsX + 305, lowerY + 36, 200, 18),
+                juce::Justification::centredLeft, true);
+    g.setColour (PhrazeLookAndFeel::panelBorder);
+    const auto dividerX = design (effectsX + 292, lowerY + 40, 1, lowerH - 56);
+    g.fillRect (dividerX);
+
+    // Effects knob labels.
+    auto smallKnobLabel = [&] (const juce::Slider& knob, const juce::String& text)
+    {
+        const auto kb = knob.getBounds();
+        g.drawText (text, kb.getX(), kb.getY() - 22, kb.getWidth(), 16,
+                    juce::Justification::centred, true);
+    };
+    smallKnobLabel (reverbMixKnob, "Mix");
+    smallKnobLabel (reverbSizeKnob, "Size");
+    smallKnobLabel (delayMixKnob, "Mix");
+    smallKnobLabel (delayFeedbackKnob, "Feedback");
+
+    // Mix header diamond + label (the diamond sits where the
+    // panel header text would start, so the text is offset).
+    {
+        const auto mixPanel = design (mixX, lowerY, mixW, lowerH);
+        juce::Path diamond;
+        const float cx = (float) mixPanel.getX() + 16.0f;
+        const float cy = (float) mixPanel.getY() + 19.0f;
+        diamond.addPolygon (juce::Point<float> (cx, cy), 4, 5.0f, juce::MathConstants<float>::pi * 0.25f);
+        g.setColour (PhrazeLookAndFeel::accentPurple);
+        g.fillPath (diamond);
+        g.setColour (PhrazeLookAndFeel::textMuted);
+        g.setFont (PhrazeLookAndFeel::headerFont (13));
+        g.drawText ("MIX", mixPanel.getX() + 30, mixPanel.getY() + 10, 60, 18,
+                    juce::Justification::centredLeft, true);
+    }
+
+    // ---- Status bar --------------------------------------------------
+    const auto statusBar = design (16, statusY, 1504, statusH);
+    g.setColour (PhrazeLookAndFeel::panelBgDark);
+    g.fillRoundedRectangle (statusBar.toFloat(), 6.0f);
+    g.setColour (PhrazeLookAndFeel::panelBorder);
+    g.drawRoundedRectangle (statusBar.toFloat().reduced (0.5f), 6.0f, 1.0f);
+
+    // Glowing purple dot before the status text.
+    g.setColour (PhrazeLookAndFeel::accentBright);
+    g.fillEllipse ((float) statusBar.getX() + 14.0f, (float) statusBar.getCentreY() - 4.0f, 8.0f, 8.0f);
+}
+
+//======================================================================
+// Layout
+
+void PhrazeAudioProcessorEditor::resized()
+{
+    // Header.
+    presetPrevButton.setBounds (design (620, 16, 40, 40));
+    presetNextButton.setBounds (design (668, 16, 40, 40));
+    presetMenuButton.setBounds (design (716, 16, 260, 40));
+    saveButton.setBounds (design (1384, 16, 40, 40));
+    deleteButton.setBounds (design (1432, 16, 40, 40));
+    settingsButton.setBounds (design (1480, 16, 40, 40));
+
+    // Vocal Library.
+    dropzone.setBounds (design (libraryX + 16, upperY + 48, 200, 300));
+    browseButton.setBounds (design (libraryX + 58, upperY + 288, 120, 32));
+    sampleViewport.setBounds (design (libraryX + 232, upperY + 48, 230, 300));
+
+    // Keyswitch & Scale.
+    rootKeyLabel.setBounds (design (keyswitchX + 16, upperY + 34, 300, 18));
+    rootKeyBox.setBounds (design (keyswitchX + 16, upperY + 54, 300, 36));
+    scaleLabel.setBounds (design (keyswitchX + 332, upperY + 34, 300, 18));
+    scaleBox.setBounds (design (keyswitchX + 332, upperY + 54, 300, 36));
+    zoneMap.setBounds (design (keyswitchX + 16, upperY + 108, 630, 240));
+
+    // Transpose / Formant.
+    transposeValueLabel.setBounds (design (transposeX + 16, upperY + 34, 150, 36));
+    transposeUpButton.setBounds (design (transposeX + 166, upperY + 34, 28, 17));
+    transposeDownButton.setBounds (design (transposeX + 166, upperY + 53, 28, 17));
+    formantKnob.setBounds (design (transposeX + 92, upperY + 140, 140, 140));
+    formantValueLabel.setBounds (design (transposeX + 92, upperY + 284, 140, 24));
+
+    // Voice Controls: 4 knobs.
+    const int knobW = 120, knobH = 120, knobY = lowerY + 64;
+    const int knobXs[] = { voiceX + 16, voiceX + 156, voiceX + 296, voiceX + 436 };
+    pitchKnob.setBounds (design (knobXs[0], knobY, knobW, knobH));
+    glideKnob.setBounds (design (knobXs[1], knobY, knobW, knobH));
+    attackKnob.setBounds (design (knobXs[2], knobY, knobW, knobH));
+    releaseKnob.setBounds (design (knobXs[3], knobY, knobW, knobH));
+    pitchValueLabel.setBounds (design (knobXs[0], knobY + knobH + 8, knobW, 24));
+    glideValueLabel.setBounds (design (knobXs[1], knobY + knobH + 8, knobW, 24));
+    attackValueLabel.setBounds (design (knobXs[2], knobY + knobH + 8, knobW, 24));
+    releaseValueLabel.setBounds (design (knobXs[3], knobY + knobH + 8, knobW, 24));
+
+    // Mix: 3 vertical faders.
+    const int faderW = 64, faderH = 160, faderY = lowerY + 64;
+    const int faderXs[] = { mixX + 16, mixX + 122, mixX + 228 };
+    drySlider.setBounds (design (faderXs[0], faderY, faderW, faderH));
+    voiceSlider.setBounds (design (faderXs[1], faderY, faderW, faderH));
+    reverbSlider.setBounds (design (faderXs[2], faderY, faderW, faderH));
+    dryValueLabel.setBounds (design (faderXs[0] - 8, faderY + faderH + 8, faderW + 16, 24));
+    voiceValueLabel.setBounds (design (faderXs[1] - 8, faderY + faderH + 8, faderW + 16, 24));
+    reverbValueLabel.setBounds (design (faderXs[2] - 8, faderY + faderH + 8, faderW + 16, 24));
+
+    // Effects.
+    effectsPowerButton.setBounds (design (effectsX + effectsW - 52, lowerY + 12, 36, 36));
+    reverbTypeBox.setBounds (design (effectsX + 16, lowerY + 58, 200, 32));
+    delayTimeBox.setBounds (design (effectsX + 305, lowerY + 58, 200, 32));
+    const int fxKnobW = 90, fxKnobH = 90, fxKnobY = lowerY + 118;
+    reverbMixKnob.setBounds (design (effectsX + 29, fxKnobY, fxKnobW, fxKnobH));
+    reverbSizeKnob.setBounds (design (effectsX + 149, fxKnobY, fxKnobW, fxKnobH));
+    delayMixKnob.setBounds (design (effectsX + 318, fxKnobY, fxKnobW, fxKnobH));
+    delayFeedbackKnob.setBounds (design (effectsX + 438, fxKnobY, fxKnobW, fxKnobH));
+    reverbMixValueLabel.setBounds (design (effectsX + 29, fxKnobY + fxKnobH + 6, fxKnobW, 24));
+    reverbSizeValueLabel.setBounds (design (effectsX + 149, fxKnobY + fxKnobH + 6, fxKnobW, 24));
+    delayMixValueLabel.setBounds (design (effectsX + 318, fxKnobY + fxKnobH + 6, fxKnobW, 24));
+    delayFeedbackValueLabel.setBounds (design (effectsX + 438, fxKnobY + fxKnobH + 6, fxKnobW, 24));
+
+    // Keyboard + status bar.
+    keyboard.setBounds (design (16, keyboardY, 1504, keyboardH));
+    statusLabel.setBounds (design (44, statusY, 600, statusH));
+    midiLearnButton.setBounds (design (1150, statusY + 8, 130, 28));
+    voicesLabel.setBounds (design (1300, statusY, 200, statusH));
+
+    layoutSampleRows();
+}
+
+//======================================================================
+// Timer — polls the processor (message thread) and keeps the GUI in
+// sync. Readouts are polled rather than driven by valueChanged
+// callbacks, so no GUI work happens on the audio thread.
+
+void PhrazeAudioProcessorEditor::timerCallback()
+{
+    // Active notes -> keyboard illumination.
+    const auto notes = processor.getActiveNotesSnapshot();
+    if (notes != lastActiveNotes)
+    {
+        lastActiveNotes = notes;
+        keyboard.setActiveNotes (notes);
+    }
+
+    // Key / Scale -> keyboard scale lock + zone map.
+    const int key = processor.getCurrentKey();
+    const int scale = (int) *processor.apvts.getRawParameterValue ("scale");
+    if (key != lastKey || scale != lastScale)
+    {
+        lastKey = key;
+        lastScale = scale;
+        keyboard.setKeyAndScale (key, static_cast<ScaleLock::Scale> (scale));
+        zoneMap.setKeyAndScale (key, static_cast<ScaleLock::Scale> (scale));
+    }
+
+    syncKeyParameter();
+    updateReadouts();
+
+    // Status text.
+    juce::String status = processor.getStatusMessage();
+    if (processor.isMidiLearnArmed())
+    {
+        status = processor.getMidiLearnTarget().isNotEmpty()
+                     ? "MIDI Learn: " + processor.getMidiLearnTarget() + juce::String::fromUTF8 (" — move a MIDI control")
+                     : "MIDI Learn: click a control";
+    }
+    if (status != lastStatusText)
+    {
+        lastStatusText = status;
+        statusLabel.setText (status, juce::dontSendNotification);
+    }
+
+    midiLearnButton.setToggleState (processor.isMidiLearnArmed(), juce::dontSendNotification);
+
+    refreshPresetMenuButton();
+
+    // The sample list, only when it changed.
+    const auto files = processor.getSoundbank().listSampleFiles();
+    juce::String signature = juce::String (files.size()) + "|"
+                           + (selectedSampleFile == juce::File() ? juce::String()
+                                                                 : selectedSampleFile.getFileName());
+    for (const auto& f : files)
+        signature += f.getFileName();
+    if (signature != lastSampleSignature)
+    {
+        lastSampleSignature = signature;
+        refreshSampleList();
+    }
+}
+
+void PhrazeAudioProcessorEditor::syncKeyParameter()
+{
+    // Keyswitches set the Key in the processor; the Key parameter
+    // (and the dropdown) follow on the message thread.
+    const int key = processor.getCurrentKey();
+    auto* param = processor.apvts.getParameter ("key");
+    const int paramKey = (int) *processor.apvts.getRawParameterValue ("key");
+    if (key != paramKey)
+        param->setValueNotifyingHost (param->getNormalisableRange().convertTo0to1 ((float) key));
+}
+
+void PhrazeAudioProcessorEditor::updateReadouts()
+{
+    transposeValueLabel.setText (formatParamValue ("transpose"), juce::dontSendNotification);
+    formantValueLabel.setText (formatParamValue ("formant"), juce::dontSendNotification);
+    pitchValueLabel.setText (formatParamValue ("pitch"), juce::dontSendNotification);
+    glideValueLabel.setText (formatParamValue ("glide"), juce::dontSendNotification);
+    attackValueLabel.setText (formatParamValue ("attack"), juce::dontSendNotification);
+    releaseValueLabel.setText (formatParamValue ("release"), juce::dontSendNotification);
+    dryValueLabel.setText (formatParamValue ("dryLevel"), juce::dontSendNotification);
+    voiceValueLabel.setText (formatParamValue ("voiceLevel"), juce::dontSendNotification);
+    reverbValueLabel.setText (formatParamValue ("reverbLevel"), juce::dontSendNotification);
+    reverbMixValueLabel.setText (formatParamValue ("reverbMix"), juce::dontSendNotification);
+    reverbSizeValueLabel.setText (formatParamValue ("reverbSize"), juce::dontSendNotification);
+    delayMixValueLabel.setText (formatParamValue ("delayMix"), juce::dontSendNotification);
+    delayFeedbackValueLabel.setText (formatParamValue ("delayFeedback"), juce::dontSendNotification);
+}
+
+juce::String PhrazeAudioProcessorEditor::formatParamValue (const juce::String& paramId) const
+{
+    const float v = *processor.apvts.getRawParameterValue (paramId);
+
+    if (paramId == "pitch" || paramId == "transpose" || paramId == "tune")
+        return juce::String ((int) std::round (v)) + " st";
+    if (paramId == "glide" || paramId == "attack" || paramId == "release")
+        return juce::String (v, v < 10.0f ? 1 : 0) + " ms";
+    if (paramId == "formant")
+        return juce::String (v, 2);
+    if (paramId == "dryLevel" || paramId == "voiceLevel" || paramId == "reverbLevel")
+    {
+        if (v <= -59.9f) return juce::String::fromUTF8 ("-∞ dB");
+        return juce::String (v, 1) + " dB";
+    }
+    if (paramId == "reverbMix" || paramId == "reverbSize"
+        || paramId == "delayMix" || paramId == "delayFeedback")
+        return juce::String ((int) std::round (v)) + " %";
+
+    return juce::String (v);
+}
+
+//======================================================================
+// Presets
+
+void PhrazeAudioProcessorEditor::refreshPresetMenuButton()
+{
+    const juce::String name = processor.getPresets().getCurrentName();
+    if (name != lastPresetButtonText)
+    {
+        lastPresetButtonText = name;
+        presetMenuButton.setButtonText (name);
+    }
+}
+
+void PhrazeAudioProcessorEditor::showPresetMenu()
+{
+    juce::PopupMenu menu;
+    const auto groups = processor.getPresets().getMenuGroups();
+    const auto* current = processor.getPresets().getCurrentEntry();
+
+    int itemId = 1;
+    std::map<int, int> idToIndex;
+    for (const auto& group : groups)
+    {
+        menu.addSectionHeader (group.first);
+        for (const auto& name : group.second)
+        {
+            int index = -1;
+            for (int i = 0; i < processor.getPresets().getNumPresets(); ++i)
+            {
+                const auto& e = processor.getPresets().getEntries()[(size_t) i];
+                if (e.pack == group.first && e.name == name)
+                {
+                    index = i;
+                    break;
+                }
+            }
+            const bool ticked = current != nullptr && current->pack == group.first
+                             && current->name == name;
+            menu.addItem (itemId, name, true, ticked);
+            idToIndex[itemId++] = index;
+        }
+    }
+
+    if (groups.empty())
+        menu.addItem (1, juce::String::fromUTF8 ("(No presets — import a vocal file)"), false);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetMenuButton),
+                        [this, idToIndex] (int result)
+                        {
+                            if (result > 0)
+                            {
+                                auto it = idToIndex.find (result);
+                                if (it != idToIndex.end() && it->second >= 0)
+                                {
+                                    processor.loadPresetAtIndex (it->second);
+                                    refreshPresetMenuButton();
+                                }
+                            }
+                        });
+}
+
+void PhrazeAudioProcessorEditor::saveCurrentPreset()
+{
+    if (! processor.hasSample())
+    {
+        processor.setStatusMessage ("Import a sample first, then save a preset.");
+        return;
+    }
+
+    auto preset = processor.getCurrentPreset();
+    const auto* current = processor.getPresets().getCurrentEntry();
+    if (current != nullptr)
+        preset.name = current->name;
+    else if (preset.name.isEmpty() || preset.name == "Default Preset")
+        preset.name = juce::File (preset.sample).getFileNameWithoutExtension();
+
+    processor.getPresets().savePreset (preset, current != nullptr);
+    processor.setStatusMessage ("Saved preset: " + preset.name);
+    refreshPresetMenuButton();
+}
+
+void PhrazeAudioProcessorEditor::deleteCurrentPreset()
+{
+    const auto* current = processor.getPresets().getCurrentEntry();
+    if (current == nullptr)
+    {
+        processor.setStatusMessage ("No preset to delete.");
+        return;
+    }
+
+    const juce::String name = current->name;
+    juce::AlertWindow::showAsync (
+        juce::MessageBoxOptions()
+            .withIconType (juce::MessageBoxIconType::QuestionIcon)
+            .withTitle ("Delete preset?")
+            .withMessage ("Delete the preset \"" + name + "\"? The preset file will be removed. The sample stays in the Vocal Library.")
+            .withButton ("Delete", 1)
+            .withButton ("Cancel", 0),
+        [this] (int result)
+        {
+            if (result != 1)
+                return;
+
+            processor.getPresets().deleteCurrentPreset();
+            if (processor.getPresets().getNumPresets() > 0)
+            {
+                processor.loadPresetAtIndex (0);
+            }
+            else
+            {
+                // No presets left: clear the sound, keep the knobs.
+                auto preset = processor.getCurrentPreset();
+                preset.sample = "";
+                processor.applyPreset (preset);
+            }
+            refreshPresetMenuButton();
+        });
+}
+
+//======================================================================
+// Vocal Library
+
+void PhrazeAudioProcessorEditor::refreshSampleList()
+{
+    const auto files = processor.getSoundbank().listSampleFiles();
+    shownSamples = files;
+    sampleList.removeAllChildren();
+
+    for (const auto& file : files)
+    {
+        auto* row = new SampleRow (
+            file, file == selectedSampleFile,
+            [this, file]
+            {
+                selectedSampleFile = file;
+                processor.loadLibrarySample (file);
+                refreshSampleList();
+            },
+            [this, file] { removeSampleFile (file); });
+        sampleList.addAndMakeVisible (row);
+    }
+
+    layoutSampleRows();
+    sampleViewport.repaint();
+}
+
+void PhrazeAudioProcessorEditor::layoutSampleRows()
+{
+    const int rowH = 34;
+    const int height = juce::jmax ((int) shownSamples.size() * rowH, sampleViewport.getHeight());
+    sampleList.setSize (sampleViewport.getWidth(), height);
+    for (int i = 0; i < sampleList.getNumChildComponents(); ++i)
+        sampleList.getChildComponent (i)->setBounds (0, i * rowH, sampleList.getWidth(), rowH);
+}
+
+void PhrazeAudioProcessorEditor::removeSampleFile (const juce::File& file)
+{
+    juce::AlertWindow::showAsync (
+        juce::MessageBoxOptions()
+            .withIconType (juce::MessageBoxIconType::QuestionIcon)
+            .withTitle ("Remove sample?")
+            .withMessage ("Remove \"" + file.getFileName() + "\" from the Vocal Library? The file will be deleted from the soundbank. Presets using it will no longer find their sample.")
+            .withButton ("Remove", 1)
+            .withButton ("Cancel", 0),
+        [this, file] (int result)
+        {
+            if (result != 1)
+                return;
+
+            if (selectedSampleFile == file)
+                selectedSampleFile = juce::File();
+
+            if (processor.getCurrentPreset().sample.endsWith (file.getFileName()))
+            {
+                auto preset = processor.getCurrentPreset();
+                preset.sample = "";
+                processor.applyPreset (preset);
+            }
+
+            file.deleteFile();
+            processor.getPresets().rescan();
+            refreshSampleList();
+        });
+}
+
+//======================================================================
+// Import
+
+void PhrazeAudioProcessorEditor::startImport (const juce::File& file)
+{
+    if (! SampleImporter::isSupportedAudioFile (file))
+    {
+        processor.setStatusMessage ("Unsupported file type. Import WAV, AIFF or FLAC.");
+        return;
+    }
+
+    const auto result = processor.beginImport (file);
+    if (! result.ok)
+    {
+        processor.setStatusMessage (result.error);
+        return;
+    }
+
+    if (result.needsTrim)
+        showTrimView (result, file);
+    else
+        processor.finishImport (0.0, result.lengthSec, Phraze::Mode::Chop);
+
+    refreshSampleList();
+    refreshPresetMenuButton();
+}
+
+void PhrazeAudioProcessorEditor::showTrimView (const SampleImporter::LoadResult& result,
+                                               const juce::File& file)
+{
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (new TrimView (
+        processor, result, file,
+        [this] (bool accepted, double startSec, double endSec, Phraze::Mode mode)
+        {
+            // Close the dialog on the next message-thread pass, so
+            // the TrimView is not deleted from inside its own
+            // button handler.
+            juce::MessageManager::callAsync ([this, accepted, startSec, endSec, mode]
+            {
+                trimDialog.reset();
+                if (accepted)
+                    processor.finishImport (startSec, endSec, mode);
+                refreshSampleList();
+                refreshPresetMenuButton();
+            });
+        }));
+    options.dialogTitle = "Trim Sample";
+    options.dialogBackgroundColour = juce::Colour (0xff14121f);
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = false;
+    options.resizable = false;
+
+    trimDialog.reset (options.create());
+    trimDialog->setVisible (true);
+    trimDialog->centreWithSize (900, 560);
+}
+
+//======================================================================
+// Settings / soundbank
+
+void PhrazeAudioProcessorEditor::showSettingsMenu()
+{
+    juce::PopupMenu menu;
+    menu.addItem (1, "Change Soundbank Location...");
+    menu.addItem (2, "Locate Soundbank Folder...");
+    menu.addItem (3, "Import Expansion Pack...");
+    menu.addItem (4, "Rescan Soundbank");
+    menu.addItem (5, "Clear MIDI Learn Bindings");
+    menu.addSeparator();
+    menu.addItem (6, "About PHRAZE");
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&settingsButton),
+                        [this] (int result)
+                        {
+                            switch (result)
+                            {
+                                case 1:
+                                case 2: locateSoundbank(); break;
+                                case 3: importExpansionPack(); break;
+                                case 4:
+                                    processor.getPresets().rescan();
+                                    refreshSampleList();
+                                    refreshPresetMenuButton();
+                                    processor.setStatusMessage ("Soundbank rescanned.");
+                                    break;
+                                case 5:
+                                    processor.clearMidiLearnBindings();
+                                    processor.setStatusMessage ("MIDI Learn bindings cleared.");
+                                    break;
+                                case 6:
+                                    juce::AlertWindow::showMessageBoxAsync (
+                                        juce::MessageBoxIconType::NoIcon, "PHRAZE",
+                                        juce::String::fromUTF8 ("PHRAZE — Vocal Instrument, v1.0.0.\n\n"
+                                        "Import your own vocal audio and play it as a melody in any key.\n"
+                                        "The plugin ships empty: it contains no audio. You supply the vocals."));
+                                    break;
+                                default: break;
+                            }
+                        });
+}
+
+void PhrazeAudioProcessorEditor::locateSoundbank()
+{
+    fileChooser = std::make_unique<juce::FileChooser> (
+        "Locate Soundbank Folder", processor.getSoundbank().getSoundbankPath());
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode
+                                  | juce::FileBrowserComponent::canSelectDirectories,
+                              [this] (const juce::FileChooser& chooser)
+                              {
+                                  const auto dir = chooser.getResult();
+                                  if (! dir.isDirectory())
+                                      return;
+                                  processor.getSoundbank().setSoundbankPath (dir);
+                                  processor.getPresets().rescan();
+                                  refreshSampleList();
+                                  refreshPresetMenuButton();
+                                  processor.setStatusMessage ("Soundbank: " + dir.getFullPathName());
+                              });
+}
+
+void PhrazeAudioProcessorEditor::importExpansionPack()
+{
+    fileChooser = std::make_unique<juce::FileChooser> ("Choose an expansion pack folder", juce::File());
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode
+                                  | juce::FileBrowserComponent::canSelectDirectories,
+                              [this] (const juce::FileChooser& chooser)
+                              {
+                                  const auto packDir = chooser.getResult();
+                                  if (! packDir.isDirectory())
+                                      return;
+                                  auto dest = processor.getSoundbank().getExpansionsFolder()
+                                                  .getChildFile (packDir.getFileName());
+                                  if (dest.isDirectory())
+                                  {
+                                      processor.setStatusMessage ("That expansion pack is already installed.");
+                                      return;
+                                  }
+                                  if (packDir.copyDirectoryTo (dest))
+                                  {
+                                      processor.getPresets().rescan();
+                                      refreshPresetMenuButton();
+                                      processor.setStatusMessage ("Installed expansion pack: " + packDir.getFileName());
+                                  }
+                                  else
+                                  {
+                                      processor.setStatusMessage ("Could not install the expansion pack.");
+                                  }
+                              });
+}
+
+void PhrazeAudioProcessorEditor::checkSoundbankState()
+{
+    auto& bank = processor.getSoundbank();
+
+    if (! bank.soundbankExists())
+    {
+        juce::AlertWindow::showAsync (
+            juce::MessageBoxOptions()
+                .withIconType (juce::MessageBoxIconType::WarningIcon)
+                .withTitle ("Soundbank folder missing")
+                .withMessage (juce::String::fromUTF8 ("Your soundbank folder is not available (the drive may be unplugged). PHRAZE opened empty — import a vocal file, or locate the folder."))
+                .withButton ("Locate Soundbank Folder...", 1)
+                .withButton ("Use Default Folder", 2)
+                .withButton ("Continue Empty", 0),
+            [this] (int result)
+            {
+                if (result == 1)
+                    locateSoundbank();
+                else if (result == 2)
+                    processor.getSoundbank().setSoundbankPath (processor.getSoundbank().getSoundbankPath());
+            });
+        return;
+    }
+
+    if (processor.getProperties() != nullptr
+        && processor.getProperties()->getValue ("soundbankPath").isEmpty())
+    {
+        juce::AlertWindow::showAsync (
+            juce::MessageBoxOptions()
+                .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                .withTitle ("Where should PHRAZE keep its soundbank?")
+                .withMessage ("Presets and vocal samples live in a soundbank folder. You can keep it on an external drive to save space on your system drive.")
+                .withButton ("Use Default Folder", 1)
+                .withButton ("Choose Folder...", 2),
+            [this] (int result)
+            {
+                if (result == 2)
+                {
+                    locateSoundbank();
+                }
+                else
+                {
+                    // Store the default explicitly so this is asked once.
+                    processor.getSoundbank().setSoundbankPath (processor.getSoundbank().getSoundbankPath());
+                }
+            });
+    }
+}
+
+//======================================================================
+// Drag & drop and MIDI Learn
+
+bool PhrazeAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (const auto& f : files)
+        if (SampleImporter::isSupportedAudioFile (juce::File (f)))
+            return true;
+    return false;
+}
+
+void PhrazeAudioProcessorEditor::fileDragEnter (const juce::StringArray&, int, int)
+{
+    dropzone.setHighlighted (true);
+}
+
+void PhrazeAudioProcessorEditor::fileDragExit (const juce::StringArray&)
+{
+    dropzone.setHighlighted (false);
+}
+
+void PhrazeAudioProcessorEditor::filesDropped (const juce::StringArray& files, int, int)
+{
+    dropzone.setHighlighted (false);
+    for (const auto& f : files)
+    {
+        if (SampleImporter::isSupportedAudioFile (juce::File (f)))
+        {
+            startImport (juce::File (f));
+            break;
+        }
+    }
+}
+
+void PhrazeAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
+{
+    if (! processor.isMidiLearnArmed())
+        return;
+
+    auto it = learnableControls.find (e.eventComponent);
+    if (it != learnableControls.end())
+        processor.setMidiLearnTarget (it->second);
+}
+
+//======================================================================
+// Inner components
+
+PhrazeAudioProcessorEditor::IconButton::IconButton (Icon i) : icon (i)
+{
+    setClickingTogglesState (false);
+}
+
+void PhrazeAudioProcessorEditor::IconButton::paintButton (juce::Graphics& g,
+                                                          bool shouldDrawButtonAsHighlighted,
+                                                          bool shouldDrawButtonAsDown)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    g.setColour (shouldDrawButtonAsDown ? PhrazeLookAndFeel::selectedRow
+                                        : (shouldDrawButtonAsHighlighted
+                                               ? juce::Colour (0xff1e1a30)
+                                               : PhrazeLookAndFeel::panelBg));
+    g.fillRoundedRectangle (bounds, 5.0f);
+    g.setColour (shouldDrawButtonAsHighlighted || shouldDrawButtonAsDown
+                     ? PhrazeLookAndFeel::accentPurple
+                     : PhrazeLookAndFeel::panelBorder);
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 5.0f, 1.0f);
+
+    const float cx = bounds.getCentreX();
+    const float cy = bounds.getCentreY();
+    g.setColour (PhrazeLookAndFeel::textLight);
+
+    if (icon == Icon::Prev || icon == Icon::Next)
+    {
+        // Filled triangle (the preset arrows in the mockup).
+        juce::Path triangle;
+        if (icon == Icon::Prev)
+        {
+            triangle.addTriangle (cx - 6.0f, cy, cx + 5.0f, cy - 6.0f, cx + 5.0f, cy + 6.0f);
+        }
+        else
+        {
+            triangle.addTriangle (cx + 6.0f, cy, cx - 5.0f, cy - 6.0f, cx - 5.0f, cy + 6.0f);
+        }
+        g.fillPath (triangle);
+        return;
+    }
+
+    if (icon == Icon::Save)
+    {
+        // Floppy disk.
+        juce::Path disk;
+        disk.addRoundedRectangle (cx - 8.0f, cy - 8.0f, 16.0f, 16.0f, 2.0f);
+        g.strokePath (disk, juce::PathStrokeType (1.6f));
+        g.fillRect (cx - 4.0f, cy - 8.0f, 8.0f, 6.0f);
+        g.drawLine (cx - 4.0f, cy + 2.0f, cx + 4.0f, cy + 2.0f, 1.2f);
+        g.drawLine (cx - 4.0f, cy + 5.0f, cx + 4.0f, cy + 5.0f, 1.2f);
+    }
+    else if (icon == Icon::Delete)
+    {
+        // Trash can.
+        g.drawLine (cx - 7.0f, cy - 7.0f, cx + 7.0f, cy - 7.0f, 1.6f);
+        g.drawLine (cx - 2.0f, cy - 7.0f, cx - 2.0f, cy - 9.0f, 1.6f);
+        g.drawLine (cx + 2.0f, cy - 7.0f, cx + 2.0f, cy - 9.0f, 1.6f);
+        juce::Path can;
+        can.startNewSubPath (cx - 6.0f, cy - 4.0f);
+        can.lineTo (cx - 4.5f, cy + 8.0f);
+        can.lineTo (cx + 4.5f, cy + 8.0f);
+        can.lineTo (cx + 6.0f, cy - 4.0f);
+        can.closeSubPath();
+        g.strokePath (can, juce::PathStrokeType (1.6f));
+        g.drawLine (cx - 2.0f, cy - 1.0f, cx - 1.5f, cy + 5.0f, 1.2f);
+        g.drawLine (cx + 2.0f, cy - 1.0f, cx + 1.5f, cy + 5.0f, 1.2f);
+    }
+    else
+    {
+        // Gear.
+        for (int i = 0; i < 8; ++i)
+        {
+            const float angle = (float) i * juce::MathConstants<float>::pi / 4.0f;
+            const float dx = std::sin (angle), dy = -std::cos (angle);
+            g.drawLine (cx + dx * 6.5f, cy + dy * 6.5f, cx + dx * 9.5f, cy + dy * 9.5f, 2.0f);
+        }
+        g.drawEllipse (cx - 5.5f, cy - 5.5f, 11.0f, 11.0f, 1.8f);
+        g.fillEllipse (cx - 1.8f, cy - 1.8f, 3.6f, 3.6f);
+    }
+}
+
+void PhrazeAudioProcessorEditor::Dropzone::setHighlighted (bool h)
+{
+    if (h != highlighted)
+    {
+        highlighted = h;
+        repaint();
+    }
+}
+
+void PhrazeAudioProcessorEditor::Dropzone::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    g.setColour (juce::Colour (0xff0d0c14));
+    g.fillRoundedRectangle (bounds, 8.0f);
+    g.setColour (highlighted ? PhrazeLookAndFeel::accentBright : PhrazeLookAndFeel::panelBorder);
+    const float dash[] = { 6.0f, 5.0f };
+    g.drawDashedLine (juce::Line<float> (bounds.getX() + 8.0f, bounds.getY() + 1.0f,
+                                         bounds.getRight() - 8.0f, bounds.getY() + 1.0f),
+                      dash, 2);
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 8.0f, highlighted ? 1.5f : 1.0f);
+
+    // Folder icon.
+    const float cx = bounds.getCentreX();
+    const float fy = bounds.getY() + 42.0f;
+    juce::Path folder;
+    folder.startNewSubPath (cx - 26.0f, fy);
+    folder.lineTo (cx - 14.0f, fy);
+    folder.lineTo (cx - 10.0f, fy + 7.0f);
+    folder.lineTo (cx + 26.0f, fy + 7.0f);
+    folder.lineTo (cx + 26.0f, fy + 34.0f);
+    folder.lineTo (cx - 26.0f, fy + 34.0f);
+    folder.closeSubPath();
+    g.setColour (PhrazeLookAndFeel::textMuted);
+    g.strokePath (folder, juce::PathStrokeType (1.8f));
+
+    g.setColour (PhrazeLookAndFeel::textLight);
+    g.setFont (juce::Font (juce::FontOptions (15.0f)));
+    g.drawText ("Drag & Drop Vocal Files", bounds.withY (fy + 48.0f).withHeight (20),
+                juce::Justification::centred, true);
+    g.setColour (PhrazeLookAndFeel::textMuted);
+    g.setFont (juce::Font (juce::FontOptions (13.0f)));
+    g.drawText ("or", bounds.withY (fy + 74.0f).withHeight (18),
+                juce::Justification::centred, true);
+}
+
+PhrazeAudioProcessorEditor::SampleRow::SampleRow (const juce::File& f, bool isSelected,
+                                                  std::function<void()> onSel,
+                                                  std::function<void()> onRem)
+    : file (f), selected (isSelected), onSelect (std::move (onSel)), onRemove (std::move (onRem))
+{
+    removeButton.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
+    removeButton.onClick = [this] { if (onRemove) onRemove(); };
+    addAndMakeVisible (removeButton);
+    removeButton.setVisible (selected);
+}
+
+void PhrazeAudioProcessorEditor::SampleRow::resized()
+{
+    removeButton.setBounds (getWidth() - 30, 5, 24, 24);
+}
+
+void PhrazeAudioProcessorEditor::SampleRow::mouseDown (const juce::MouseEvent&)
+{
+    if (onSelect) onSelect();
+}
+
+void PhrazeAudioProcessorEditor::SampleRow::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    if (selected)
+    {
+        g.setColour (PhrazeLookAndFeel::selectedRow);
+        g.fillRoundedRectangle (bounds.reduced (1.0f), 5.0f);
+        g.setColour (PhrazeLookAndFeel::accentBright.withAlpha (0.5f));
+        g.drawRoundedRectangle (bounds.reduced (1.0f), 5.0f, 1.0f);
+    }
+
+    // Music note icon.
+    g.setColour (selected ? juce::Colours::white : PhrazeLookAndFeel::textMuted);
+    const float nx = bounds.getX() + 10.0f;
+    const float ny = bounds.getCentreY();
+    g.fillEllipse (nx, ny + 1.0f, 7.0f, 5.0f);
+    g.drawLine (nx + 6.5f, ny + 2.0f, nx + 6.5f, ny - 9.0f, 1.6f);
+    g.drawLine (nx + 6.5f, ny - 9.0f, nx + 12.0f, ny - 6.0f, 1.6f);
+
+    g.setColour (selected ? juce::Colours::white : PhrazeLookAndFeel::textLight);
+    g.setFont (juce::Font (juce::FontOptions (13.0f)));
+    g.drawText (file.getFileName(), bounds.getX() + 26.0f, 0.0f,
+                bounds.getWidth() - 56.0f, bounds.getHeight(),
+                juce::Justification::centredLeft, true);
+}

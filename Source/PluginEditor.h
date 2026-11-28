@@ -1,0 +1,182 @@
+#pragma once
+
+#include <JuceHeader.h>
+#include "PluginProcessor.h"
+#include "PhrazeLookAndFeel.h"
+#include "PhrazeKeyboard.h"
+#include "ZoneMap.h"
+#include "TrimView.h"
+
+// PHRAZE — Vocal Instrument. The editor.
+//
+// The faceplate is the mockup (UI-SPEC.md), design size 1536x1024
+// (3:2). All panels, knobs, sliders, the keyboard, labels and
+// colours are custom-drawn to match it, with only the documented
+// changes: Attack/Release replace Expression/Randomize in Voice
+// Controls; one indicator notch per knob; Mix slider handles sit
+// on their tracks.
+//
+// Layout is proportional: every bound is a fraction of the design
+// size, so the window can be resized (fixed 3:2 aspect) and the
+// faceplate scales uniformly.
+class PhrazeAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                   public juce::Timer,
+                                   public juce::FileDragAndDropTarget
+{
+public:
+    explicit PhrazeAudioProcessorEditor (PhrazeAudioProcessor&);
+    ~PhrazeAudioProcessorEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void timerCallback() override;
+
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void fileDragEnter (const juce::StringArray& files, int x, int y) override;
+    void fileDragExit (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
+
+    void mouseDown (const juce::MouseEvent& e) override;
+
+private:
+    // A bound in the 1536x1024 design grid, scaled to the window.
+    juce::Rectangle<int> design (int x, int y, int w, int h) const;
+
+    void startImport (const juce::File& file);
+    void showTrimView (const SampleImporter::LoadResult& result, const juce::File& file);
+    void refreshPresetMenuButton();
+    void refreshSampleList();
+    void layoutSampleRows();
+    void removeSampleFile (const juce::File& file);
+    void showPresetMenu();
+    void showSettingsMenu();
+    void checkSoundbankState();
+    void locateSoundbank();
+    void importExpansionPack();
+    void saveCurrentPreset();
+    void deleteCurrentPreset();
+    void updateReadouts();
+    void syncKeyParameter();
+    juce::String formatParamValue (const juce::String& paramId) const;
+
+    // A square button that draws a vector icon (floppy, trash, gear,
+    // prev/next triangles). The icons are drawn, not text, so they
+    // look the same on every platform regardless of font coverage.
+    struct IconButton : public juce::TextButton
+    {
+        enum class Icon { Save, Delete, Settings, Prev, Next };
+        explicit IconButton (Icon icon);
+        void paintButton (juce::Graphics& g, bool shouldDrawButtonAsHighlighted,
+                          bool shouldDrawButtonAsDown) override;
+        Icon icon;
+    };
+
+    // The Vocal Library dropzone.
+    struct Dropzone : public juce::Component
+    {
+        void setHighlighted (bool highlighted);
+        void paint (juce::Graphics& g) override;
+        bool highlighted = false;
+    };
+
+    // One row of the Vocal Library file list.
+    struct SampleRow : public juce::Component
+    {
+        SampleRow (const juce::File& file, bool selected,
+                   std::function<void()> onSelect, std::function<void()> onRemove);
+        void paint (juce::Graphics& g) override;
+        void mouseDown (const juce::MouseEvent& e) override;
+        void resized() override;
+
+        juce::File file;
+        bool selected = false;
+        std::function<void()> onSelect, onRemove;
+        juce::TextButton removeButton { "x" };
+    };
+
+    PhrazeAudioProcessor& processor;
+    PhrazeLookAndFeel lookAndFeel;
+
+    // Header.
+    IconButton presetPrevButton { IconButton::Icon::Prev };
+    IconButton presetNextButton { IconButton::Icon::Next };
+    juce::TextButton presetMenuButton { "Default Preset" };
+    IconButton saveButton { IconButton::Icon::Save };
+    IconButton deleteButton { IconButton::Icon::Delete };
+    IconButton settingsButton { IconButton::Icon::Settings };
+
+    // Vocal Library.
+    Dropzone dropzone;
+    juce::TextButton browseButton { "Browse..." };
+    juce::Viewport sampleViewport;
+    juce::Component sampleList;
+    std::vector<juce::File> shownSamples;
+    juce::File selectedSampleFile;
+
+    // Keyswitch & Scale.
+    juce::Label rootKeyLabel { {}, "Root Key (Keyswitch)" };
+    juce::ComboBox rootKeyBox;
+    juce::Label scaleLabel { {}, "Scale Lock" };
+    juce::ComboBox scaleBox;
+    ZoneMap zoneMap;
+
+    // Transpose / Formant.
+    juce::Label transposeValueLabel { {}, "0 st" };
+    juce::TextButton transposeUpButton { "^" };
+    juce::TextButton transposeDownButton { "v" };
+    juce::Slider formantKnob;
+    juce::Label formantValueLabel { {}, "0.00" };
+
+    // Voice Controls.
+    juce::Slider pitchKnob, glideKnob, attackKnob, releaseKnob;
+    juce::Label pitchValueLabel { {}, "0 st" };
+    juce::Label glideValueLabel { {}, "50 ms" };
+    juce::Label attackValueLabel { {}, "2 ms" };
+    juce::Label releaseValueLabel { {}, "120 ms" };
+
+    // Mix.
+    juce::Slider drySlider, voiceSlider, reverbSlider;
+    juce::Label dryValueLabel { {}, juce::String::fromUTF8 ("-∞ dB") };
+    juce::Label voiceValueLabel { {}, "0.0 dB" };
+    juce::Label reverbValueLabel { {}, "-6.0 dB" };
+
+    // Effects.
+    juce::ToggleButton effectsPowerButton;
+    juce::ComboBox reverbTypeBox;
+    juce::Slider reverbMixKnob, reverbSizeKnob;
+    juce::Label reverbMixValueLabel { {}, "35 %" };
+    juce::Label reverbSizeValueLabel { {}, "60 %" };
+    juce::ComboBox delayTimeBox;
+    juce::Slider delayMixKnob, delayFeedbackKnob;
+    juce::Label delayMixValueLabel { {}, "25 %" };
+    juce::Label delayFeedbackValueLabel { {}, "35 %" };
+
+    // Keyboard + status bar.
+    PhrazeKeyboard keyboard;
+    juce::Label statusLabel { {}, "Ready" };
+    juce::TextButton midiLearnButton { "MIDI Learn" };
+    juce::Label voicesLabel { {}, "Voices: 16" };
+
+    // APVTS attachments.
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> pitchAttachment, glideAttachment,
+        attackAttachment, releaseAttachment, formantAttachment, dryAttachment, voiceAttachment,
+        reverbAttachment, reverbMixAttachment, reverbSizeAttachment, delayMixAttachment,
+        delayFeedbackAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rootKeyAttachment,
+        scaleAttachment, reverbTypeAttachment, delayTimeAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> effectsPowerAttachment;
+
+    // MIDI Learn: the controls that can be learned, and their param IDs.
+    std::map<juce::Component*, juce::String> learnableControls;
+
+    std::unique_ptr<juce::DialogWindow> trimDialog;
+    std::unique_ptr<juce::FileChooser> fileChooser;
+
+    // Timer-polled state (to avoid redundant repaints).
+    juce::String lastStatusText;
+    juce::String lastPresetButtonText;
+    juce::String lastSampleSignature;
+    int lastKey = -1;
+    int lastScale = -1;
+    std::set<int> lastActiveNotes;
+};

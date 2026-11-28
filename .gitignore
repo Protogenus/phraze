@@ -1,0 +1,12 @@
+# Build outputs
+build/
+build-win/
+
+# JUCE is fetched by CI (9.0.5 tag); not vendored in this repo
+third_party/
+
+# Local artifacts
+*.swapfile*
+ui-screenshot*.png
+.vs/
+*.user
