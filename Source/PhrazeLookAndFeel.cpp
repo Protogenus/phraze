@@ -136,19 +136,18 @@ void PhrazeLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w
                                 trackW * 0.5f);
     }
 
-    // The thumb: a solid, chunky handle at the thumb's pixel
-    // position, with a bright edge and a grip line.
-    const float thumbW = (float) width * 0.82f;
-    const float thumbH = 20.0f;
-    juce::ColourGradient thumbGradient (juce::Colour (0xfff2f0ff), centreX, thumbY - thumbH * 0.5f,
-                                        juce::Colour (0xffb9aee0), centreX, thumbY + thumbH * 0.5f, false);
+    // The thumb: a slim, minimal handle — a small pill centred on
+    // the track. The old thumb was a big chunky 20 px block that
+    // read as goofy; this one is sleek and stays clearly visible
+    // against the glowing fill, without dominating the fader.
+    const float thumbW = 28.0f;
+    const float thumbH = 10.0f;
+    juce::ColourGradient thumbGradient (juce::Colour (0xfff0edff), centreX, thumbY - thumbH * 0.5f,
+                                        juce::Colour (0xffc4b5e6), centreX, thumbY + thumbH * 0.5f, false);
     g.setGradientFill (thumbGradient);
-    g.fillRoundedRectangle (centreX - thumbW * 0.5f, thumbY - thumbH * 0.5f, thumbW, thumbH, 4.0f);
+    g.fillRoundedRectangle (centreX - thumbW * 0.5f, thumbY - thumbH * 0.5f, thumbW, thumbH, thumbH * 0.5f);
     g.setColour (accentBright);
-    g.drawRoundedRectangle (centreX - thumbW * 0.5f, thumbY - thumbH * 0.5f, thumbW, thumbH, 4.0f, 1.5f);
-    // Grip line across the middle of the handle.
-    g.setColour (accentPurple.withAlpha (0.85f));
-    g.fillRoundedRectangle (centreX - thumbW * 0.28f, thumbY - 1.0f, thumbW * 0.56f, 2.0f, 1.0f);
+    g.drawRoundedRectangle (centreX - thumbW * 0.5f, thumbY - thumbH * 0.5f, thumbW, thumbH, thumbH * 0.5f, 1.0f);
 
     juce::ignoreUnused (minSliderPos, maxSliderPos);
 }
