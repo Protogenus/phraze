@@ -30,7 +30,8 @@
 // of the three sliders is documented here because the spec does
 // not spell out their signal flow.
 class PhrazeAudioProcessor : public juce::AudioProcessor,
-                             public juce::AudioProcessorValueTreeState::Listener
+                             public juce::AudioProcessorValueTreeState::Listener,
+                             private juce::AsyncUpdater
 {
 public:
     PhrazeAudioProcessor();
@@ -134,6 +135,26 @@ public:
     void setSlicesEnabled (bool enabled);
     bool getSlicesEnabled() const;
     std::vector<std::pair<double, double>> getActiveSlices() const;
+
+    // Lazy slicing on preset select (SPEC.md §5.1.1): selecting
+    // a preset that has no slices (and has slicing enabled)
+    // detects its slices on a background thread instead of all
+    // at once. isLazySlicing is true from the moment a detection
+    // starts until its result has been applied or discarded; the
+    // editor's status bar shows "Slicing..." while it is true
+    // (the processor sets the status message itself).
+    bool isLazySlicing() const { return lazySlicing.load(); }
+    // Deliver a pending lazy-slice result synchronously
+    // (message thread only). The AsyncUpdater normally delivers
+    // it via the message loop; tests have no running loop, so
+    // they drive it through here while waiting. A no-op when
+    // nothing is pending.
+    void processPendingLazySliceUpdate() { handleUpdateNowIfNeeded(); }
+    // Test-only hook: slow the background detection down by this
+    // many milliseconds, so a test can select a second preset
+    // mid-detection and prove the stale result is discarded.
+    // 0 (the default) means no delay.
+    void setLazySliceTestDelayMs (int ms) { lazySliceTestDelayMs.store (ms); }
 
     bool hasSample() const { return activeSample != nullptr; }
     int getCurrentKey() const { return currentKey.load(); }
@@ -346,6 +367,62 @@ private:
     // Pending import (between beginImport and finishImport).
     SampleImporter::LoadResult pendingImport;
     juce::File pendingImportFile;
+
+    // Lazy auto-slicing on preset select (SPEC.md §5.1.1).
+    // Selecting a preset that has no slices (and has slicing
+    // enabled) detects its slices on a background thread — never
+    // on the audio thread, never on the message thread, so the
+    // UI cannot freeze — and the result is applied back on the
+    // message thread via AsyncUpdater. A generation counter
+    // makes stale results harmless: selecting another preset
+    // bumps the generation, and a result whose generation or
+    // preset file no longer matches the current preset is
+    // discarded, never applied and never saved.
+    struct LazySliceThread : public juce::Thread
+    {
+        explicit LazySliceThread (PhrazeAudioProcessor& ownerRef);
+        // Message thread: queue a detection job, replacing any
+        // still-pending one. The buffer is reference-counted, so
+        // the audio stays alive until detection finishes.
+        void startJob (std::shared_ptr<const juce::AudioBuffer<float>> buffer, double rate,
+                       double startSec, double endSec, std::uint64_t generation,
+                       const juce::String& presetPath);
+        struct Result
+        {
+            std::uint64_t generation = 0;
+            juce::String presetPath;
+            std::vector<std::pair<double, double>> slices;
+            bool ready = false;
+        };
+        // Message thread: take a finished result, if any.
+        Result takeResult();
+        void run() override;
+    private:
+        PhrazeAudioProcessor& owner;
+        juce::CriticalSection jobLock;
+        bool hasJob = false;
+        std::shared_ptr<const juce::AudioBuffer<float>> jobBuffer;
+        double jobRate = 44100.0, jobStartSec = 0.0, jobEndSec = 0.0;
+        std::uint64_t jobGeneration = 0;
+        juce::String jobPresetPath;
+        juce::CriticalSection resultLock;
+        Result result;
+    };
+    LazySliceThread lazySliceThread;
+    std::atomic<std::uint64_t> sliceGeneration { 0 };
+    std::atomic<bool> lazySlicing { false };
+    std::atomic<int> lazySliceTestDelayMs { 0 };
+    // Message thread, called at the end of applyPreset's
+    // successful sample load: start a background detection when
+    // the loaded preset is enabled and has no slices yet.
+    void maybeStartLazySlice();
+    // AsyncUpdater (message thread): a background detection
+    // finished. Applies its slices when the result still
+    // belongs to the current preset (same generation and file,
+    // slicing still on, slices still empty), saves the preset
+    // file, and clears the "Slicing..." status. Stale results
+    // are discarded.
+    void handleAsyncUpdate() override;
 
     // The preset currently loaded (sample, root, trim, mode). The
     // live knob values come from the APVTS, not from here.

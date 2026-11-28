@@ -138,7 +138,8 @@ PhrazeAudioProcessor::PhrazeAudioProcessor()
       apvts (*this, nullptr, "Parameters", createParameterLayout()),
       properties (createPropertiesFile()),
       soundbank (properties.get()),
-      presets (soundbank)
+      presets (soundbank),
+      lazySliceThread (*this)
 {
     // 32 voices per synth: a Chord-mode triad is 3 notes per
     // key, and Note mode is fully polyphonic, so dense playing
@@ -186,10 +187,21 @@ PhrazeAudioProcessor::PhrazeAudioProcessor()
 
     soundbank.ensureLayout();
     presets.rescan();
+
+    // Lazy-slice worker: sits idle in wait() until a preset
+    // selection queues a detection job.
+    lazySliceThread.startThread();
 }
 
 PhrazeAudioProcessor::~PhrazeAudioProcessor()
 {
+    // Stop the lazy-slice worker first: it only touches its own
+    // job/result slots and triggerAsyncUpdate, but it must not
+    // run while the processor (or the AsyncUpdater base) is being
+    // destroyed.
+    lazySliceThread.signalThreadShouldExit();
+    lazySliceThread.notify();
+    lazySliceThread.waitForThreadToExit (2000);
     preview.stop();
 }
 
@@ -1130,6 +1142,179 @@ std::vector<std::pair<double, double>> PhrazeAudioProcessor::getActiveSlices() c
 }
 
 //======================================================================
+// Lazy auto-slicing on preset select (SPEC.md §5.1.1).
+
+PhrazeAudioProcessor::LazySliceThread::LazySliceThread (PhrazeAudioProcessor& ownerRef)
+    : juce::Thread ("PHRAZE lazy slice"), owner (ownerRef)
+{
+}
+
+void PhrazeAudioProcessor::LazySliceThread::startJob (
+    std::shared_ptr<const juce::AudioBuffer<float>> buffer, double rate,
+    double startSec, double endSec, std::uint64_t generation,
+    const juce::String& presetPath)
+{
+    const juce::ScopedLock lock (jobLock);
+    jobBuffer = buffer;
+    jobRate = rate;
+    jobStartSec = startSec;
+    jobEndSec = endSec;
+    jobGeneration = generation;
+    jobPresetPath = presetPath;
+    hasJob = true;
+    notify();
+}
+
+PhrazeAudioProcessor::LazySliceThread::Result PhrazeAudioProcessor::LazySliceThread::takeResult()
+{
+    const juce::ScopedLock lock (resultLock);
+    Result taken = result;
+    result.ready = false;
+    return taken;
+}
+
+void PhrazeAudioProcessor::LazySliceThread::run()
+{
+    while (! threadShouldExit())
+    {
+        wait (-1);
+        if (threadShouldExit())
+            break;
+
+        std::shared_ptr<const juce::AudioBuffer<float>> buffer;
+        double rate = 44100.0, t0 = 0.0, t1 = 0.0;
+        std::uint64_t generation = 0;
+        juce::String presetPath;
+        {
+            const juce::ScopedLock lock (jobLock);
+            if (! hasJob)
+                continue;
+            buffer = jobBuffer;
+            rate = jobRate;
+            t0 = jobStartSec;
+            t1 = jobEndSec;
+            generation = jobGeneration;
+            presetPath = jobPresetPath;
+            hasJob = false;
+        }
+
+        // Test hook only: slow the worker down so a test can
+        // select a second preset mid-detection and prove the
+        // stale result is discarded. 0 in production.
+        if (const int delayMs = owner.lazySliceTestDelayMs.load())
+            sleep (delayMs);
+        if (threadShouldExit())
+            break;
+
+        // Pure function over the snapshot buffer: safe here.
+        const auto slices = SliceDetector::detectSlices (*buffer, rate, t0, t1);
+        {
+            const juce::ScopedLock lock (resultLock);
+            result = { generation, presetPath, slices, true };
+        }
+        owner.triggerAsyncUpdate();
+    }
+}
+
+void PhrazeAudioProcessor::maybeStartLazySlice()
+{
+    // Called at the end of applyPreset's successful sample load
+    // (message thread). Only for presets that are enabled and
+    // have no slices yet. Presets with slices are untouched;
+    // imports are already sliced synchronously in finishImport,
+    // so they never reach this with empty slices.
+    std::shared_ptr<const juce::AudioBuffer<float>> buffer;
+    double rate = 44100.0, t0 = 0.0, t1 = 0.0;
+    juce::String presetPath;
+    bool enabled = false, empty = true;
+    {
+        const juce::ScopedLock lock (stateLock);
+        buffer = activeSample;
+        rate = activeSampleRate;
+        t0 = activeTrimStartSec;
+        t1 = activeTrimEndSec;
+        presetPath = currentPresetFilePath;
+        enabled = currentPreset.slicesEnabled;
+        empty = currentPreset.slices.empty();
+    }
+    if (! enabled || ! empty || buffer == nullptr || buffer->getNumSamples() <= 0)
+        return;
+
+    const auto generation = ++sliceGeneration;
+    lazySlicing = true;
+    setStatusMessage ("Slicing...");
+    lazySliceThread.startJob (buffer, rate, t0, t1, generation, presetPath);
+}
+
+void PhrazeAudioProcessor::handleAsyncUpdate()
+{
+    // Message thread: a background detection finished.
+    const auto result = lazySliceThread.takeResult();
+    if (! result.ready)
+        return;
+
+    // This result belongs to the latest job only when its
+    // generation is still current; a newer job means a newer
+    // result is on its way, so leave the flag alone. When it is
+    // current, this job is done — clear the "Slicing..."
+    // indicator now, even if the checks below discard the
+    // result (the user may have flipped slicing off, or filled
+    // the slices with the toggle, while it was running).
+    const bool current = (result.generation == sliceGeneration.load());
+    if (current)
+    {
+        lazySlicing = false;
+        setStatusMessage ("Ready");
+    }
+
+    // Staleness checks, all read under the lock: the user may
+    // have selected another preset (different file), flipped
+    // slicing off, or filled the slices another way (the Slices
+    // toggle detects synchronously) while this job was running.
+    // A stale result is discarded — never applied to the wrong
+    // preset and never saved into the wrong preset file.
+    juce::String presetPath;
+    bool slicesEnabled = false, slicesEmpty = true;
+    std::shared_ptr<const juce::AudioBuffer<float>> buffer;
+    double rate = 44100.0, t0 = 0.0, t1 = 0.0;
+    int root = 60;
+    {
+        const juce::ScopedLock lock (stateLock);
+        presetPath = currentPresetFilePath;
+        slicesEnabled = currentPreset.slicesEnabled;
+        slicesEmpty = currentPreset.slices.empty();
+        buffer = activeSample;
+        rate = activeSampleRate;
+        t0 = activeTrimStartSec;
+        t1 = activeTrimEndSec;
+        root = voiceSettings.rootNote.load();
+    }
+    if (! current || presetPath != result.presetPath || ! slicesEnabled || ! slicesEmpty
+        || buffer == nullptr || buffer->getNumSamples() <= 0)
+        return;
+
+    // Still the same preset, still enabled, still unsliced:
+    // store the slices, swap the sounds so the new slices play
+    // (the waveform's divider lines follow via getActiveSlices),
+    // and save the preset file, the same as the toggle path.
+    {
+        const juce::ScopedLock lock (stateLock);
+        currentPreset.slices = slicesFromPairs (result.slices);
+    }
+    setActiveSound (buffer, rate, root, t0, t1, result.slices);
+    if (const auto* entry = presets.getCurrentEntry();
+        entry != nullptr && entry->file.getFullPathName() == result.presetPath)
+    {
+        Phraze::Preset toSave;
+        {
+            const juce::ScopedLock lock (stateLock);
+            toSave = currentPreset;
+        }
+        presets.savePreset (toSave, true);
+    }
+}
+
+//======================================================================
 // Presets and import
 
 void PhrazeAudioProcessor::setParameterValue (const juce::String& id, float value)
@@ -1208,6 +1393,10 @@ void PhrazeAudioProcessor::applyPreset (const Phraze::Preset& preset)
                                 preset.slicesEnabled ? slicesAsPairs (preset.slices)
                                                      : std::vector<std::pair<double, double>> {});
                 setStatusMessage ("Ready");
+                // Presets that have no slices yet are sliced
+                // lazily on a background thread (no-op when the
+                // preset already has slices, or slicing is off).
+                maybeStartLazySlice();
                 return;
             }
 
@@ -1300,6 +1489,13 @@ void PhrazeAudioProcessor::loadLibrarySample (const juce::File& file)
         // no slices): clear any slices the previous preset had,
         // or saveCurrentPreset would store them with this sample.
         currentPreset.slices.clear();
+        // Invalidate any lazy-slice job still running for the
+        // previous preset: its result must not be applied to
+        // this sample (the preset path no longer changes here,
+        // so the generation is the only guard). No job is
+        // outstanding for the raw sample itself.
+        ++sliceGeneration;
+        lazySlicing = false;
     }
     setStatusMessage ("Loaded " + file.getFileName());
 }

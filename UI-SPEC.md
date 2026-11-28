@@ -136,7 +136,11 @@ strip above the waveform.
     the strip (auto-slicing, SPEC.md §5.1.1). On by default
     after import; off plays the whole trim as a single sample
     on every key. Disabled when no sample is loaded. It follows
-    the loaded preset (the timer syncs its state).
+    the loaded preset (the timer syncs its state). Selecting a
+    sliceless preset slices it automatically on a background
+    thread (lazy slicing, SPEC.md §5.1.1); the status bar shows
+    "Slicing..." until it finishes, then the slice dividers
+    appear on the waveform.
   - When Scale Lock is Chromatic the Key dropdown is greyed out
     (disabled), because the Key has no audible effect in
     Chromatic mode. It is enabled for Major and Minor.
@@ -284,7 +288,9 @@ strip above the waveform.
     keys light up purple when triggered, and the mapped vocal
     range shows a subtle purple tint.
 - Status Bar (bottom strip):
-  - Left: Glowing purple indicator dot + Ready
+  - Left: Glowing purple indicator dot + Ready (shows
+    "Slicing..." while a lazy slice detection runs on the
+    selected preset, SPEC.md §5.1.1)
   - Centre: MIDI Learn button
   - Right: Voices: 32
 

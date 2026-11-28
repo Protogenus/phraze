@@ -443,6 +443,375 @@ void testScreenshot ()
     restoreBank (processor, previousPath);
 }
 
+//======================================================================
+// Lazy auto-slicing on preset select (SPEC.md §5.1.1).
+//
+// Selecting a preset with no slices detects its slices on a
+// background thread instead of all at once. These tests drive
+// the real path: preset files in a throwaway soundbank, loaded
+// through loadPresetAtIndex, with the message loop pumped so
+// the AsyncUpdater completion runs.
+
+// Find a preset entry by name, or -1.
+int findPresetIndex (PhrazeAudioProcessor& proc, const juce::String& name)
+{
+    const auto& entries = proc.getPresets().getEntries();
+    for (size_t i = 0; i < entries.size(); ++i)
+        if (entries[i].name == name)
+            return (int) i;
+    return -1;
+}
+
+// Save a preset file into the soundbank's presets/ folder and
+// return its entry index.
+int savePresetFile (PhrazeAudioProcessor& proc, const juce::String& name,
+                    const juce::String& sample, bool slicesEnabled,
+                    const std::vector<std::pair<double, double>>& slices = {})
+{
+    Phraze::Preset preset;
+    preset.name = name;
+    preset.mode = Phraze::Mode::Chop;
+    preset.sample = sample;
+    preset.rootNote = 60;
+    preset.trimStartSec = 0.0;
+    preset.trimEndSec = 0.0; // to end of file
+    preset.slicesEnabled = slicesEnabled;
+    for (const auto& s : slices)
+        preset.slices.push_back ({ s.first, s.second });
+    preset.voiceDb = 0.0f;
+    preset.dryDb = -60.0f;
+    preset.reverbDb = -60.0f;
+    preset.delayMix = 0.0f;
+    preset.formant = 0.0f;
+    const auto file = proc.getPresets().savePreset (preset, false);
+    CHECK (file.existsAsFile());
+    const int index = findPresetIndex (proc, name);
+    CHECK (index >= 0);
+    return index;
+}
+
+// Throwaway soundbank with two burst samples and four preset
+// files: A and B sliceless, Off disabled, Pre already sliced.
+// Returns the previous soundbank path, for restoreBank.
+juce::String setupLazyBank (PhrazeAudioProcessor& proc, int& indexA, int& indexB,
+                            int& indexOff, int& indexPre)
+{
+    const juce::File tempBank = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                    .getChildFile ("PhrazeTests-AutoSlice");
+    tempBank.deleteRecursively();
+    tempBank.createDirectory();
+
+    auto* props = proc.getProperties();
+    const juce::String previousPath = props != nullptr ? props->getValue ("soundbankPath") : juce::String();
+    proc.getSoundbank().setSoundbankPath (tempBank);
+    proc.getSoundbank().ensureLayout();
+
+    // A: 1.5 s, bursts 220/330/440 Hz at 0.00/0.50/1.00 s.
+    // B: 2.0 s, bursts 440/550/660 Hz at 0.00/0.75/1.50 s, with
+    // 0.15 s silence gaps so the onsets are real — a contiguous
+    // constant-amplitude tone has no energy dip for the detector
+    // to find, and falls back to equal 0.5 s divisions. Different
+    // boundaries from A, so a stale result is detectable.
+    writeBufferWav (tempBank.getChildFile ("samples").getChildFile ("lazyA-C3.wav"),
+                    makeBursts (44100.0, { { 0.00, 0.50, 220.0 }, { 0.50, 0.50, 330.0 },
+                                           { 1.00, 0.50, 440.0 } }, 1.50));
+    writeBufferWav (tempBank.getChildFile ("samples").getChildFile ("lazyB-C3.wav"),
+                    makeBursts (44100.0, { { 0.00, 0.60, 440.0 }, { 0.75, 0.60, 550.0 },
+                                           { 1.50, 0.50, 660.0 } }, 2.00));
+
+    proc.prepareToPlay (44100.0, 512);
+
+    savePresetFile (proc, "Lazy A", "samples/lazyA-C3.wav", true);
+    savePresetFile (proc, "Lazy B", "samples/lazyB-C3.wav", true);
+    savePresetFile (proc, "Lazy Off", "samples/lazyA-C3.wav", false);
+    savePresetFile (proc, "Lazy Pre", "samples/lazyA-C3.wav", true,
+                    { { 0.0, 0.5 }, { 0.5, 1.0 }, { 1.0, 1.5 } });
+    // Re-resolve after all saves: each save rescans, which can
+    // reorder the entries.
+    indexA = findPresetIndex (proc, "Lazy A");
+    indexB = findPresetIndex (proc, "Lazy B");
+    indexOff = findPresetIndex (proc, "Lazy Off");
+    indexPre = findPresetIndex (proc, "Lazy Pre");
+    CHECK (indexA >= 0 && indexB >= 0 && indexOff >= 0 && indexPre >= 0);
+    return previousPath;
+}
+
+// Pump the lazy-slice completion until the job finishes (or the
+// timeout hits). The AsyncUpdater completion only runs when
+// driven — there is no running message loop in a test — so the
+// wait loop delivers it through processPendingLazySliceUpdate.
+bool waitForLazySlice (PhrazeAudioProcessor& proc, int timeoutMs = 5000)
+{
+    const auto deadline = juce::Time::getCurrentTime() + juce::RelativeTime::milliseconds (timeoutMs);
+    while (proc.isLazySlicing())
+    {
+        proc.processPendingLazySliceUpdate();
+        juce::Thread::sleep (10);
+        if (juce::Time::getCurrentTime() > deadline)
+            return false;
+    }
+    // One more drain: a coalesced trigger can still be pending
+    // after the flag cleared.
+    proc.processPendingLazySliceUpdate();
+    return true;
+}
+
+void testLazySliceOnSelect ()
+{
+    PhrazeAudioProcessor proc;
+    int indexA = -1, indexB = -1, indexOff = -1, indexPre = -1;
+    const juce::String previousPath = setupLazyBank (proc, indexA, indexB, indexOff, indexPre);
+    (void) indexB; (void) indexOff; (void) indexPre;
+
+    // Slow the worker down so the job is provably still running
+    // right after selection.
+    proc.setLazySliceTestDelayMs (200);
+    proc.loadPresetAtIndex (indexA);
+    CHECK (proc.isLazySlicing());
+    CHECK (proc.getStatusMessage() == "Slicing...");
+    proc.setLazySliceTestDelayMs (0);
+
+    CHECK (waitForLazySlice (proc));
+    CHECK (! proc.isLazySlicing());
+    CHECK (proc.getStatusMessage() == "Ready");
+
+    // Slices were detected on the trim and are live.
+    const auto slices = proc.getActiveSlices();
+    CHECK (slices.size() == 3);
+    if (slices.size() == 3)
+    {
+        CHECK_NEAR (slices[0].first, 0.0, 0.030);
+        CHECK_NEAR (slices[1].first, 0.5, 0.030);
+        CHECK_NEAR (slices[2].first, 1.0, 0.030);
+        CHECK_NEAR (slices[2].second, 1.5, 0.030);
+    }
+
+    // ...and saved with the preset file, so the next load has
+    // them without detecting again.
+    Phraze::Preset back;
+    CHECK (proc.getPresets().loadPreset (indexA, back));
+    CHECK (back.slices.size() == 3);
+    CHECK (back.slicesEnabled);
+
+    // The lazily detected slices actually play: root+2 is slice
+    // 2 (440 Hz) shifted +2 semitones = ~494 Hz, not slice 0.
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 62, (juce::uint8) 100), 0);
+    juce::AudioBuffer<float> window (1, 16 * 512);
+    window.clear();
+    int windowPos = 0;
+    for (int block = 0; block < 35; ++block)
+    {
+        juce::MidiBuffer blockMidi;
+        if (block == 0)
+            blockMidi = midi;
+        juce::AudioBuffer<float> out (2, 512);
+        out.clear();
+        proc.processBlock (out, blockMidi);
+        if (block >= 10 && block < 26)
+        {
+            for (int i = 0; i < 512; ++i)
+                window.setSample (0, windowPos + i,
+                                  0.5f * (out.getSample (0, i) + out.getSample (1, i)));
+            windowPos += 512;
+        }
+    }
+    CHECK_NEAR (estimateFreq (window, 44100.0), 493.9, 30.0);
+
+    restoreBank (proc, previousPath);
+}
+
+void testLazySliceStaleness ()
+{
+    PhrazeAudioProcessor proc;
+    int indexA = -1, indexB = -1, indexOff = -1, indexPre = -1;
+    const juce::String previousPath = setupLazyBank (proc, indexA, indexB, indexOff, indexPre);
+    (void) indexOff; (void) indexPre;
+
+    // Hold the worker in the first detection while a second
+    // preset is selected: the first result must be discarded.
+    proc.setLazySliceTestDelayMs (400);
+    proc.loadPresetAtIndex (indexA);
+    CHECK (proc.isLazySlicing());
+    proc.loadPresetAtIndex (indexB);
+    CHECK (proc.isLazySlicing());
+    proc.setLazySliceTestDelayMs (0);
+
+    CHECK (waitForLazySlice (proc));
+    CHECK (! proc.isLazySlicing());
+
+    // The live slices are B's, not A's.
+    const auto slices = proc.getActiveSlices();
+    CHECK (slices.size() == 3);
+    if (slices.size() == 3)
+    {
+        CHECK_NEAR (slices[1].first, 0.75, 0.030);
+        CHECK_NEAR (slices[2].first, 1.50, 0.030);
+        CHECK_NEAR (slices[2].second, 2.0, 0.030);
+    }
+
+    // A's file was never written with slices; B's was.
+    Phraze::Preset backA, backB;
+    CHECK (proc.getPresets().loadPreset (indexA, backA));
+    CHECK (backA.slices.empty());
+    CHECK (proc.getPresets().loadPreset (indexB, backB));
+    CHECK (backB.slices.size() == 3);
+
+    restoreBank (proc, previousPath);
+}
+
+void testLazySliceDisabled ()
+{
+    PhrazeAudioProcessor proc;
+    int indexA = -1, indexB = -1, indexOff = -1, indexPre = -1;
+    const juce::String previousPath = setupLazyBank (proc, indexA, indexB, indexOff, indexPre);
+    (void) indexA; (void) indexB; (void) indexPre;
+
+    proc.loadPresetAtIndex (indexOff);
+    CHECK (! proc.isLazySlicing());
+    CHECK (proc.getStatusMessage() == "Ready");
+    juce::Thread::sleep (100);
+    proc.processPendingLazySliceUpdate();
+    CHECK (proc.getActiveSlices().empty());
+
+    Phraze::Preset back;
+    CHECK (proc.getPresets().loadPreset (indexOff, back));
+    CHECK (back.slices.empty());
+    CHECK (! back.slicesEnabled);
+
+    restoreBank (proc, previousPath);
+}
+
+void testLazySliceAlreadySliced ()
+{
+    PhrazeAudioProcessor proc;
+    int indexA = -1, indexB = -1, indexOff = -1, indexPre = -1;
+    const juce::String previousPath = setupLazyBank (proc, indexA, indexB, indexOff, indexPre);
+    (void) indexA; (void) indexB; (void) indexOff;
+
+    proc.loadPresetAtIndex (indexPre);
+    CHECK (! proc.isLazySlicing());
+    const auto slices = proc.getActiveSlices();
+    CHECK (slices.size() == 3);
+    if (slices.size() == 3)
+    {
+        CHECK_NEAR (slices[1].first, 0.5, 0.001);
+        CHECK_NEAR (slices[2].first, 1.0, 0.001);
+    }
+
+    restoreBank (proc, previousPath);
+}
+
+// Screenshot verification of the "Slicing..." indicator: select
+// a sliceless preset with the worker held, paint the real editor
+// headlessly, and check the status bar shows the indicator.
+// After the job finishes, the divider lines appear on the
+// waveform, as in the import screenshot test.
+void testLazySliceIndicator ()
+{
+    PhrazeAudioProcessor proc;
+    int indexA = -1, indexB = -1, indexOff = -1, indexPre = -1;
+    const juce::String previousPath = setupLazyBank (proc, indexA, indexB, indexOff, indexPre);
+    (void) indexB; (void) indexOff; (void) indexPre;
+
+    proc.setLazySliceTestDelayMs (2000);
+    proc.loadPresetAtIndex (indexA);
+    CHECK (proc.isLazySlicing());
+    CHECK (proc.getStatusMessage() == "Slicing...");
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor (proc.createEditor());
+    CHECK (editor != nullptr);
+    if (editor == nullptr)
+    {
+        proc.setLazySliceTestDelayMs (0);
+        restoreBank (proc, previousPath);
+        return;
+    }
+    editor->setSize (1536, 1024);
+    if (auto* timer = dynamic_cast<juce::Timer*> (editor.get()))
+        timer->timerCallback();
+
+    juce::Image image (juce::Image::RGB, 1536, 1024, true);
+    {
+        juce::Graphics g (image);
+        editor->paintEntireComponent (g, true);
+    }
+
+    const auto outFile = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+        .getChildFile ("workspace/phraze-slicing/ui-screenshot-slicing-progress.png");
+    outFile.deleteFile();
+    juce::FileOutputStream out (outFile);
+    juce::PNGImageFormat png;
+    CHECK (png.writeImageToStream (image, out));
+
+    // The status label sits at design (44, 972, 600, 44). Its
+    // text ("Slicing...") starts at x ~44 and spans to ~115, so
+    // scan that strip for bright label pixels. The "Ready" dot
+    // alone is a few pixels at the left.
+    int brightPixels = 0;
+    for (int y = 982; y < 1006; ++y)
+        for (int x = 50; x < 170; ++x)
+            if (image.getPixelAt (x, y).getBrightness() > 0.6f)
+                ++brightPixels;
+    CHECK (brightPixels > 20);
+    std::printf ("slicing indicator: %d bright pixels in status strip\n", brightPixels);
+
+    // Let the job finish: status back to Ready, dividers on the
+    // waveform at 0.5 s and 1.0 s (x = 744 and 954, as in the
+    // import screenshot test).
+    proc.setLazySliceTestDelayMs (0);
+    CHECK (waitForLazySlice (proc));
+    CHECK (proc.getStatusMessage() == "Ready");
+    CHECK (proc.getActiveSlices().size() == 3);
+    if (auto* timer = dynamic_cast<juce::Timer*> (editor.get()))
+        timer->timerCallback();
+    {
+        juce::Graphics g (image);
+        editor->paintEntireComponent (g, true);
+    }
+    CHECK (image.getPixelAt (744, 189).getRed() > image.getPixelAt (634, 189).getRed() + 30);
+    CHECK (image.getPixelAt (954, 189).getRed() > image.getPixelAt (849, 189).getRed() + 30);
+
+    restoreBank (proc, previousPath);
+}
+
+// Flipping slicing off mid-detection discards the result
+// (the toggle path, not the lazy one, owns the slices) and the
+// "Slicing..." indicator must still clear back to Ready —
+// without this, the status bar would be stuck on "Slicing..."
+// after a discarded current-generation result.
+void testLazySliceToggleOffMidDetection ()
+{
+    PhrazeAudioProcessor proc;
+    int indexA = -1, indexB = -1, indexOff = -1, indexPre = -1;
+    const juce::String previousPath = setupLazyBank (proc, indexA, indexB, indexOff, indexPre);
+    (void) indexB; (void) indexOff; (void) indexPre;
+
+    proc.setLazySliceTestDelayMs (200);
+    proc.loadPresetAtIndex (indexA);
+    CHECK (proc.isLazySlicing());
+    CHECK (proc.getStatusMessage() == "Slicing...");
+
+    // Slicing off while the detection is still running.
+    proc.setSlicesEnabled (false);
+    proc.setLazySliceTestDelayMs (0);
+
+    CHECK (waitForLazySlice (proc));
+    CHECK (! proc.isLazySlicing());
+    CHECK (proc.getStatusMessage() == "Ready");
+    CHECK (proc.getActiveSlices().empty());
+    CHECK (! proc.getSlicesEnabled());
+
+    // Nothing was saved with slices: the file still has none
+    // (the toggle-off itself is only persisted when the editor
+    // saves the preset, as its toggle handler does).
+    Phraze::Preset back;
+    CHECK (proc.getPresets().loadPreset (indexA, back));
+    CHECK (back.slices.empty());
+
+    restoreBank (proc, previousPath);
+}
+
 } // namespace
 
 void runAutoSliceTests()
@@ -454,5 +823,11 @@ void runAutoSliceTests()
     testPresetJson();
     testRender();
     testScreenshot();
+    testLazySliceOnSelect();
+    testLazySliceStaleness();
+    testLazySliceDisabled();
+    testLazySliceAlreadySliced();
+    testLazySliceIndicator();
+    testLazySliceToggleOffMidDetection();
     std::printf ("--- auto-slice tests done ---\n");
 }
