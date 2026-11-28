@@ -252,3 +252,125 @@ void runPitchShiftTests()
         props->setValue ("soundbankPath", previousPath);
     tempBank.deleteRecursively();
 }
+
+// Glide (Greptile P1 fix): the glide must advance by the number
+// of samples rendered, not once per chunk. A 200 ms glide from
+// the root (440 Hz) to the octave (880 Hz) must be (nearly)
+// complete within ~3-4x the glide time, at ANY host block size.
+// With the per-chunk bug, a 200 ms glide at 512-sample blocks
+// has a ~102 s time constant, so the pitch stays near 440 Hz
+// for the whole note. Driven at the voice level so the block
+// size is exact (the processor always uses the host's block),
+// plus a processor-level check that the APVTS glide parameter
+// reaches the voice and the Chop choke reuses it.
+void runGlideTests()
+{
+    const double sampleRate = 44100.0;
+    const int numSamples = (int) (2.0 * sampleRate); // 2 s 440 Hz sine
+    auto buffer = std::make_shared<juce::AudioBuffer<float>> (2, numSamples);
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const float s = 0.5f * std::sin (2.0f * juce::MathConstants<float>::pi
+                                         * 440.0f * (float) i / (float) sampleRate);
+        buffer->setSample (0, i, s);
+        buffer->setSample (1, i, s);
+    }
+    auto sound = std::make_shared<PhrazeSound> (buffer, sampleRate, 60, 0.0, 2.0);
+
+    auto renderVoice = [] (PhrazeVoice& voice, int blockSize, double seconds,
+                           std::vector<float>& audioOut)
+    {
+        audioOut.clear();
+        const int total = (int) (seconds * 44100.0);
+        int rendered = 0;
+        while (rendered < total)
+        {
+            const int chunk = juce::jmin (blockSize, total - rendered);
+            juce::AudioBuffer<float> block (2, chunk);
+            block.clear();
+            voice.renderNextBlock (block, 0, chunk);
+            const float* data = block.getReadPointer (0);
+            audioOut.insert (audioOut.end(), data, data + chunk);
+            rendered += chunk;
+        }
+    };
+
+    // Voice level, at three block sizes.
+    for (int blockSize : { 64, 512, 2048 })
+    {
+        VoiceSettings settings;
+        settings.glideMs = 200.0f;
+        settings.mode = 0; // Chop
+        settings.rootNote = 60;
+        PhrazeVoice voice (settings, false); // formant off
+        voice.setCurrentPlaybackSampleRate (sampleRate);
+
+        std::vector<float> audio;
+        voice.startNote (60, 0.9f, sound.get(), 0);
+        renderVoice (voice, blockSize, 0.25, audio); // sets lastShift = 0 st
+        voice.startNote (72, 0.9f, sound.get(), 0);  // retrigger: glides 0 -> +12 st
+        renderVoice (voice, blockSize, 1.0, audio);
+
+        // Late window (0.7-0.9 s after the retrigger, 3.5-4.5x the
+        // glide time): the glide has settled, expect ~880 Hz.
+        const double lateFreq = estimateFreq (audio, (int) (0.7 * sampleRate),
+                                              (int) (0.9 * sampleRate), sampleRate);
+        // Early window (0.05-0.15 s): still gliding, well below 880
+        // (and above 440 — it started at the root and is moving).
+        const double earlyFreq = estimateFreq (audio, (int) (0.05 * sampleRate),
+                                               (int) (0.15 * sampleRate), sampleRate);
+        std::printf ("glide: voice block %d, early %.0f Hz (expect 440-750), late %.0f Hz (expect ~880)\n",
+                     blockSize, earlyFreq, lateFreq);
+        CHECK (earlyFreq > 400.0 && earlyFreq < 750.0);
+        CHECK (lateFreq > 800.0 && lateFreq < 960.0);
+    }
+
+    // Processor level (512-sample blocks): the glide parameter
+    // reaches the voice and the Chop choke reuses it, so a real
+    // key press glides. Same 1 s sine / Chop setup as above.
+    const juce::File tempBank = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                    .getChildFile ("PhrazeTests-Glide");
+    tempBank.deleteRecursively();
+    tempBank.createDirectory();
+
+    PhrazeAudioProcessor proc;
+    auto* props = proc.getProperties();
+    const juce::String previousPath = props != nullptr ? props->getValue ("soundbankPath") : juce::String();
+    proc.getSoundbank().setSoundbankPath (tempBank);
+    proc.getSoundbank().ensureLayout();
+    writeSineWav (tempBank.getChildFile ("samples").getChildFile ("test-C3.wav"));
+    proc.prepareToPlay (44100.0, 512);
+
+    Phraze::Preset preset;
+    preset.name = "GlideTest";
+    preset.mode = Phraze::Mode::Chop;
+    preset.sample = "samples/test-C3.wav";
+    preset.rootNote = 60;
+    preset.key = 0; // C
+    preset.voiceDb = 0.0f;
+    preset.dryDb = -60.0f;
+    preset.reverbDb = -60.0f;
+    preset.delayMix = 0.0f;
+    preset.formant = 0.0f;
+    preset.glideMs = 200.0f;
+    proc.applyPreset (preset);
+    CHECK (proc.hasSample());
+    setMode (proc, "Chop");
+
+    std::vector<float> audio;
+    std::vector<double> rms;
+    renderNote (proc, noteOn (60), 22, audio, rms); // 0.25 s at the root
+    renderNote (proc, noteOn (72), 86, audio, rms); // retrigger: glides to the octave
+    const double lateFreq = estimateFreq (audio, (int) (0.7 * 44100.0),
+                                          (int) (0.9 * 44100.0), 44100.0);
+    const double earlyFreq = estimateFreq (audio, (int) (0.05 * 44100.0),
+                                           (int) (0.15 * 44100.0), 44100.0);
+    std::printf ("glide: processor block 512, early %.0f Hz (expect 440-750), late %.0f Hz (expect ~880)\n",
+                 earlyFreq, lateFreq);
+    CHECK (earlyFreq > 400.0 && earlyFreq < 750.0);
+    CHECK (lateFreq > 800.0 && lateFreq < 960.0);
+
+    if (props != nullptr)
+        props->setValue ("soundbankPath", previousPath);
+    tempBank.deleteRecursively();
+}

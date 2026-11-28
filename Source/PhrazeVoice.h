@@ -136,6 +136,17 @@ private:
     double getTargetShift() const;
     void updateAdsr();
 
+    // Pre-allocate the shifter scratch buffers (and prime the
+    // shifter's internal buffers with a dummy seek) during
+    // preparation, so the first note does not allocate on the
+    // audio thread. Called from setCurrentPlaybackSampleRate.
+    // The buffers only grow; a host block larger than
+    // kMaxPreallocatedBlock still resizes on first use (once),
+    // via the guards in startNote / renderNextBlock.
+    void prepareScratchBuffers();
+    void ensureScratchCapacity (int numSamples);
+    static constexpr int kMaxPreallocatedBlock = 4096;
+
     // End the voice and drop the sound pointer, so a deleted
     // sound can never be dereferenced by a stale voice.
     void finishVoice();
@@ -175,10 +186,12 @@ private:
     float velocity = 0.0f;
     bool noteIsOn = false;
 
-    // Scratch buffers for the shifter (grown only when the host
-    // block grows, so the audio thread does not allocate per
-    // block). in/out are per render block; seek is the priming
-    // input for outputSeek at note start.
+    // Scratch buffers for the shifter. Pre-allocated during
+    // preparation (see prepareScratchBuffers), so the first note
+    // does not allocate on the audio thread; they only grow, so
+    // a host block larger than kMaxPreallocatedBlock resizes
+    // them once, on first use. in/out are per render block;
+    // seek is the priming input for outputSeek at note start.
     std::vector<float> inL, inR, outL, outR, seekL, seekR;
 
     // Playback fraction for the waveform display (0.0-1.0, or -1

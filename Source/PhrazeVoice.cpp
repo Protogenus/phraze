@@ -82,6 +82,51 @@ void PhrazeVoice::setCurrentPlaybackSampleRate (double newRate)
     formantR.prepare (hostSampleRate);
     if (shifter != nullptr)
         shifter->prepare (hostSampleRate);
+    // Pre-allocate the scratch buffers now (preparation, not
+    // the render path), so the first note allocates nothing.
+    prepareScratchBuffers();
+}
+
+void PhrazeVoice::ensureScratchCapacity (int numSamples)
+{
+    if ((int) inL.size() < numSamples)
+    {
+        inL.resize ((size_t) numSamples);
+        inR.resize ((size_t) numSamples);
+        outL.resize ((size_t) numSamples);
+        outR.resize ((size_t) numSamples);
+    }
+    if (shifter != nullptr)
+    {
+        const int seekLen = shifter->seekLength();
+        if (seekLen > 0 && (int) seekL.size() < seekLen)
+        {
+            // resize() value-initialises the new elements to 0,
+            // so the buffers are zeroed for the dummy seek below.
+            seekL.resize ((size_t) seekLen);
+            seekR.resize ((size_t) seekLen);
+        }
+    }
+}
+
+void PhrazeVoice::prepareScratchBuffers()
+{
+    ensureScratchCapacity (kMaxPreallocatedBlock);
+    // Prime the shifter's internal buffers (its STFT process
+    // buffer and pre-roll buffer) with a dummy seek, so the
+    // first real note does not allocate inside the library
+    // either. outputSeek resets the stretcher first, and
+    // startNote re-seeks with the real trim audio, so this
+    // state is discarded — it only sizes the buffers.
+    if (shifter != nullptr && shifter->preparedRate > 0.0)
+    {
+        const int seekLen = shifter->seekLength();
+        if (seekLen > 0 && (int) seekL.size() >= seekLen)
+        {
+            const float* in[2] = { seekL.data(), seekR.data() };
+            shifter->outputSeek (in, seekLen);
+        }
+    }
 }
 
 double PhrazeVoice::getTargetShift() const
@@ -143,7 +188,6 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
 
     naturalRatio = currentSound->sourceSampleRate / hostSampleRate;
     const int trimStart = currentSound->getTrimStartSamples();
-    const int trimEnd = currentSound->getTrimEndSamples();
     noteTrimStartSamples = trimStart;
 
     const double target = getTargetShift();
@@ -155,7 +199,15 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
     // Prime the shifter so its first output aligns with the trim
     // start (no latency gap on note-on). outputSeek consumes the
     // first L samples of the trim region; the input position
-    // continues from there. Short trims are padded with zeros.
+    // continues from there. The priming reads past the trim end
+    // into the rest of the file (not zeros): the shifter's input
+    // runs ahead of its output by its latency, so if the trim is
+    // extended while the voice is playing, the pipeline already
+    // holds the correct continuation instead of zeros that would
+    // come out as a silence hole. The voice's outputs are still
+    // capped at the trim length, so the extra audio is only heard
+    // if the trim actually extends. Only the end of the file is
+    // zero-padded (the trim cannot extend past it).
     shifter->prepare (hostSampleRate);
     shifter->setShift (currentShift);
     const int seekLen = shifter->seekLength();
@@ -169,7 +221,7 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
     double pos = (double) trimStart;
     for (int i = 0; i < seekLen; ++i)
     {
-        if (pos < (double) trimEnd)
+        if (pos < (double) (lastIndex + 1))
         {
             const int index = (int) pos;
             const float frac = (float) (pos - (double) index);
@@ -240,8 +292,6 @@ void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
     const double modeMaxSamples = Phraze::modeMaxSeconds (mode) * hostSampleRate;
     const double glideMs = (double) settings.glideMs.load();
     const double glideSamples = glideMs * hostSampleRate / 1000.0;
-    const double glideAlpha = glideSamples > 0.0
-        ? 1.0 - std::exp (-1.0 / glideSamples) : 1.0;
 
     const auto& buffer = *currentSound->sample;
     const int numChannels = buffer.getNumChannels();
@@ -301,26 +351,42 @@ void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
             return;
         }
 
-        // Glide slew toward the target shift (semitones). The
-        // shifter applies it at its spectrum boundaries, so a
-        // glide moves in ~40 ms steps — fine for this knob
-        // (default 0, off).
-        const double target = getTargetShift();
-        if (glideAlpha >= 1.0)
-            currentShift = target;
-        else
-            currentShift += (target - currentShift) * glideAlpha;
-        shifter->setShift (currentShift);
-
         const int chunk = juce::jmin (numSamples - produced, remainingOutputs);
 
+        // Glide slew toward the target shift (semitones). The
+        // coefficient is per-sample (time constant =
+        // glideSamples), so the advance for this chunk is the
+        // exact closed form of applying it `chunk` times —
+        // advancing once per chunk with the per-sample
+        // coefficient would stretch a 200 ms glide to ~102 s at
+        // 512-sample blocks, and the speed would change with the
+        // host's block size. The shifter applies the shift at
+        // its spectrum boundaries, so a glide moves in ~40 ms
+        // steps — fine for this knob (default 0, off).
+        const double target = getTargetShift();
+        if (glideMs <= 0.0)
+            currentShift = target;
+        else
+            currentShift = target - (target - currentShift) * std::exp (-(double) chunk / glideSamples);
+        shifter->setShift (currentShift);
+
         // Feed the shifter the next chunk of source at the
-        // natural rate. Past the trim end we feed zeros, so the
-        // shifter flushes its tail and the last outputs are
-        // produced (its output lags its input by its latency).
+        // natural rate. Past the trim end we keep feeding the
+        // file's audio (up to the end of the file), NOT zeros:
+        // the shifter's input runs ahead of its output by its
+        // latency, so zeros fed here would already be queued in
+        // its pipeline if the trim is extended before the voice
+        // finishes — they would come out as a silence hole and
+        // cut off the later audio. Feeding the real continuation
+        // keeps the input timeline aligned with output time; the
+        // voice's outputs are still capped at the trim length
+        // (remainingOutputs), so the extra audio is only heard
+        // if the trim actually extends. Only the end of the file
+        // is zero-fed (to flush the shifter's tail), and the trim
+        // cannot extend past it.
         for (int i = 0; i < chunk; ++i)
         {
-            if (sourcePosition < (double) trimEnd)
+            if (sourcePosition < totalSamples)
             {
                 const int index = (int) sourcePosition;
                 const float frac = (float) (sourcePosition - (double) index);
@@ -381,10 +447,14 @@ void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
     // audible position is the output position (samplesPlayed),
     // mapped back to source samples at the natural rate — the
     // shifter's latency means the input position runs ahead of
-    // what is heard.
+    // what is heard. It is measured from the trim start the
+    // note STARTED at (noteTrimStartSamples): the voice keeps
+    // reading from there even if the trim start moves while the
+    // note is held, so using the current trim start would move
+    // the playhead even though the audio did not move.
     if (currentSound != nullptr && currentSound->sample != nullptr)
     {
-        const double audibleSource = (double) currentSound->getTrimStartSamples()
+        const double audibleSource = (double) noteTrimStartSamples
                                    + (double) samplesPlayed * naturalRatio;
         playheadFraction.store (totalSamples > 0.0
             ? (float) juce::jlimit (0.0, 1.0, audibleSource / totalSamples)
