@@ -4,12 +4,17 @@
 // Embedded fonts, loaded lazily from the binary data and cached.
 // Each returns a null TypefacePtr if the resource is missing, in
 // which case the font helpers fall back to the default sans.
+//
+// NOTE: the generated BinaryData getNamedResource() looks resources
+// up by a hash of the C++ identifier name (e.g. "AudiowideRegular_ttf"),
+// NOT by the original filename ("Audiowide-Regular.ttf"). Passing a
+// filename never matches, so the fonts silently fell back to the
+// default sans. Load from the direct binary-data symbols instead.
 namespace
 {
-    juce::Typeface::Ptr loadTypeface (const char* resourceName)
+    juce::Typeface::Ptr loadTypeface (const void* data, int size)
     {
-        int size = 0;
-        if (auto* data = PhrazeBinaryData::getNamedResource (resourceName, size))
+        if (data != nullptr && size > 0)
             if (auto tf = juce::Typeface::createSystemTypefaceFor (data, (size_t) size))
                 return tf;
         return {};
@@ -17,32 +22,38 @@ namespace
 
     juce::Typeface::Ptr audiowideTypeface()
     {
-        static juce::Typeface::Ptr tf = loadTypeface ("Audiowide-Regular.ttf");
+        static juce::Typeface::Ptr tf = loadTypeface (PhrazeBinaryData::AudiowideRegular_ttf,
+                                                      PhrazeBinaryData::AudiowideRegular_ttfSize);
         return tf;
     }
     juce::Typeface::Ptr orbitronRegularTypeface()
     {
-        static juce::Typeface::Ptr tf = loadTypeface ("Orbitron-Regular.ttf");
+        static juce::Typeface::Ptr tf = loadTypeface (PhrazeBinaryData::OrbitronRegular_ttf,
+                                                      PhrazeBinaryData::OrbitronRegular_ttfSize);
         return tf;
     }
     juce::Typeface::Ptr orbitronBoldTypeface()
     {
-        static juce::Typeface::Ptr tf = loadTypeface ("Orbitron-Bold.ttf");
+        static juce::Typeface::Ptr tf = loadTypeface (PhrazeBinaryData::OrbitronBold_ttf,
+                                                      PhrazeBinaryData::OrbitronBold_ttfSize);
         return tf;
     }
     juce::Typeface::Ptr interRegularTypeface()
     {
-        static juce::Typeface::Ptr tf = loadTypeface ("Inter-Regular.ttf");
+        static juce::Typeface::Ptr tf = loadTypeface (PhrazeBinaryData::InterRegular_ttf,
+                                                      PhrazeBinaryData::InterRegular_ttfSize);
         return tf;
     }
     juce::Typeface::Ptr interMediumTypeface()
     {
-        static juce::Typeface::Ptr tf = loadTypeface ("Inter-Medium.ttf");
+        static juce::Typeface::Ptr tf = loadTypeface (PhrazeBinaryData::InterMedium_ttf,
+                                                      PhrazeBinaryData::InterMedium_ttfSize);
         return tf;
     }
     juce::Typeface::Ptr interBoldTypeface()
     {
-        static juce::Typeface::Ptr tf = loadTypeface ("Inter-Bold.ttf");
+        static juce::Typeface::Ptr tf = loadTypeface (PhrazeBinaryData::InterBold_ttf,
+                                                      PhrazeBinaryData::InterBold_ttfSize);
         return tf;
     }
 

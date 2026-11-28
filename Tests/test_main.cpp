@@ -16,6 +16,8 @@ void runUtf8StringTests();
 void runMelodyTests();
 void runFactoryPresetTests();
 void runKeyboardRootMarkerTests();
+void runDetuneDiagTests();
+void runFontDiagTests();
 
 int main()
 {
@@ -32,6 +34,8 @@ int main()
     runMelodyTests();
     runFactoryPresetTests();
     runKeyboardRootMarkerTests();
+    runDetuneDiagTests();
+    runFontDiagTests();
 
     const int failures = phrazeTestFailures();
     if (failures == 0)
