@@ -2,6 +2,7 @@
 #include "test_harness.h"
 #include "ScaleLock.h"
 #include "Preset.h"
+#include "PhrazeKeyboard.h"
 
 void runScaleLockTests()
 {
@@ -48,6 +49,20 @@ void runScaleLockTests()
     CHECK (ScaleLock::noteName (60) == "C3");
     CHECK (ScaleLock::noteName (69) == "A3");
     CHECK (ScaleLock::noteName (72) == "C4");
+
+    // Keyboard octave convention (user decision 2026-11-28): the
+    // keyboard uses the same octave numbering as sample filenames
+    // and the piano roll (C3 = MIDI 60), so the key that plays a
+    // sample at root pitch is the one called C3. That numbering is
+    // one octave below the mockup's, where MIDI 12 was C0.
+    // Audio behaviour is unchanged — only the octave labels move.
+    CHECK (PhrazeKeyboard::lowestNote == 12);
+    CHECK (PhrazeKeyboard::highestNote == 79);
+    CHECK (ScaleLock::noteName (PhrazeKeyboard::lowestNote) == "C-1");
+    CHECK (ScaleLock::noteName (PhrazeKeyboard::highestNote) == "G4");
+    CHECK (ScaleLock::noteName (60) == "C3");
+    CHECK (PhrazeKeyboard::whiteKeyMidi (0) == 12);
+    CHECK (PhrazeKeyboard::whiteKeyMidi (39) == 79);
 
     // Mode tables (SPEC.md §5.1.1, §5.2, §6).
     CHECK_NEAR (Phraze::modeMaxSeconds (Phraze::Mode::Chop), 2.0, 1e-9);

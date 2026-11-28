@@ -9,6 +9,10 @@ void runTrimMathTests()
     // Root note from filename: last note token wins.
     // Octave numbers follow the spec: C3 = MIDI 60.
     CHECK (SampleImporter::parseRootNoteFromFilename ("Ah-C3.wav") == 60);
+    // The parsed root names back as C3 through the same naming
+    // path the keyboard and piano roll use, so a file's root and
+    // the key that plays it at root pitch agree.
+    CHECK (ScaleLock::noteName (SampleImporter::parseRootNoteFromFilename ("Ah-C3.wav")) == "C3");
     CHECK (SampleImporter::parseRootNoteFromFilename ("Vocal_Fs2.wav") == 54);
     CHECK (SampleImporter::parseRootNoteFromFilename ("Chop_A#4.wav") == 82);
     CHECK (SampleImporter::parseRootNoteFromFilename ("Bb2.wav") == 58);
