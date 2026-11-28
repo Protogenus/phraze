@@ -123,6 +123,18 @@ public:
     double getTrimStartSec() const;
     double getTrimEndSec() const;
 
+    // Auto-slices (SPEC.md §5.1.1). Slicing is automatic on
+    // import; setSlicesEnabled(false) plays the whole trim as a
+    // single sample again (the detected slices stay in the preset,
+    // so turning it back on needs no re-import). Enabling slices
+    // on a preset that has none runs detection on the current
+    // trim first. getActiveSlices returns the slices actually
+    // playing (empty when slicing is off or there is no sample),
+    // as (start, end) seconds for the waveform display.
+    void setSlicesEnabled (bool enabled);
+    bool getSlicesEnabled() const;
+    std::vector<std::pair<double, double>> getActiveSlices() const;
+
     bool hasSample() const { return activeSample != nullptr; }
     int getCurrentKey() const { return currentKey.load(); }
     // The loaded sample's root note (C3 = 60 by default): the key
@@ -185,7 +197,8 @@ private:
     void handleController (const juce::MidiMessage& message);
     void setActiveSound (std::shared_ptr<const juce::AudioBuffer<float>> buffer,
                          double sampleRate, int rootNote,
-                         double trimStartSec, double trimEndSec);
+                         double trimStartSec, double trimEndSec,
+                         const std::vector<std::pair<double, double>>& slicesSec = {});
     void updateReverbParameters();
     double getDelaySeconds() const;
     void setParameterValue (const juce::String& id, float value);
@@ -242,7 +255,13 @@ private:
     // tone when the first chord was released, even though the
     // second chord still held it. With counts, a tone is only
     // cleared when its count reaches zero.
-    std::array<std::atomic<uint8_t>, 128> activeNoteCounts;
+    // Value-initialized to zero: std::atomic's default
+    // constructor leaves the value uninitialized, and without
+    // the {} a fresh processor could report a random phantom
+    // note as active — a key rendered as triggered with nothing
+    // played (caught by the auto-slice screenshot test, F#4 lit
+    // on a fresh processor).
+    std::array<std::atomic<uint8_t>, 128> activeNoteCounts {};
     void incrementNoteCount (int note);
     void decrementNoteCount (int note);
     void clearNoteCounts();
@@ -344,6 +363,11 @@ private:
     // with its trim.
     double activeTrimStartSec = 0.0;
     double activeTrimEndSec = 0.0;
+    // The slices actually playing, as (start, end) seconds in the
+    // file. Guarded by stateLock; written by setActiveSound, read
+    // by getActiveSlices (waveform) and getStateInformation (so
+    // the DAW state round-trips them with the embedded sample).
+    std::vector<std::pair<double, double>> activeSlicesSec;
 
     std::unique_ptr<juce::PropertiesFile> properties;
     SoundbankManager soundbank;

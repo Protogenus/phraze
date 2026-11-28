@@ -85,6 +85,7 @@ target_sources (PHRAZE PRIVATE
     Source/TrimView.cpp
     Source/FormantFilter.cpp
     Source/PhrazeVoice.cpp
+    Source/SliceDetector.cpp
 )
 
 target_compile_definitions (PHRAZE PRIVATE
@@ -134,6 +135,7 @@ add_executable (PhrazeTests
     Tests/test_preset_json.cpp
     Tests/test_plugin_render.cpp
     Tests/test_pitch_shift.cpp
+    Tests/test_auto_slice.cpp
     Tests/test_factory_presets.cpp
     Tests/test_keyboard_root_marker.cpp
     Tests/test_detune_diag.cpp

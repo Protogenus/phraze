@@ -99,6 +99,22 @@ void WaveformDisplay::setMode (Phraze::Mode newMode)
     mode = newMode;
 }
 
+void WaveformDisplay::setSlices (const std::vector<std::pair<double, double>>& slices)
+{
+    if (slices.size() == slicesSec.size())
+    {
+        bool same = true;
+        for (size_t i = 0; i < slices.size(); ++i)
+            if (std::abs (slices[i].first - slicesSec[i].first) > 1e-9
+                || std::abs (slices[i].second - slicesSec[i].second) > 1e-9)
+                same = false;
+        if (same)
+            return;
+    }
+    slicesSec = slices;
+    repaint();
+}
+
 void WaveformDisplay::setPlaybackFraction (double fraction)
 {
     // Repaint only on a real change, so the 30 Hz editor timer
@@ -242,6 +258,18 @@ void WaveformDisplay::paint (juce::Graphics& g)
     g.setColour (PhrazeLookAndFeel::accentBright);
     g.fillRect ((float) startX - 2.0f, 0.0f, 4.0f, (float) h);
     g.fillRect ((float) endX - 2.0f, 0.0f, 4.0f, (float) h);
+
+    // Slice dividers: a thin violet line at each slice start
+    // after the first (the first is the trim start, which already
+    // has a handle). They only ever fall inside the trim, since
+    // slices are detected on the trim region.
+    g.setColour (PhrazeLookAndFeel::accentBright.withAlpha (0.55f));
+    for (size_t i = 1; i < slicesSec.size(); ++i)
+    {
+        const int x = secondsToX (slicesSec[i].first);
+        if (x > startX && x < endX)
+            g.drawLine ((float) x, 0.0f, (float) x, (float) h, 1.0f);
+    }
     g.setColour (juce::Colours::white);
     for (float y = 8.0f; y < h - 8.0f; y += 12.0f)
     {

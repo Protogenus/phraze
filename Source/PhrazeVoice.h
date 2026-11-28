@@ -36,12 +36,31 @@ class PhrazeSound : public juce::SynthesiserSound
 public:
     PhrazeSound (std::shared_ptr<const juce::AudioBuffer<float>> buffer,
                  double sourceSampleRate, int rootNote,
-                 double trimStartSec, double trimEndSec)
+                 double trimStartSec, double trimEndSec,
+                 const std::vector<std::pair<double, double>>& slicesSec = {})
         : sample (std::move (buffer)),
           sourceSampleRate (sourceSampleRate),
           rootNote (rootNote)
     {
         setTrim (trimStartSec, trimEndSec);
+        for (const auto& s : slicesSec)
+        {
+            const int start = (int) std::llround (juce::jlimit (0.0, lengthSec(), s.first) * sourceSampleRate);
+            const int end = (int) std::llround (juce::jlimit (0.0, lengthSec(), s.second) * sourceSampleRate);
+            if (end > start)
+                slices.emplace_back (start, end);
+        }
+    }
+
+    // Which slice a note plays: slice 0 on the root key, slice 1
+    // on root+1, and so on, clamped to the last slice. Notes below
+    // the root play slice 0. No slices (empty) means the whole
+    // trim plays on every key — the single-sample behaviour.
+    static int sliceIndexForNote (int midiNote, int rootNote, int numSlices)
+    {
+        if (numSlices <= 0)
+            return -1;
+        return juce::jlimit (0, numSlices - 1, midiNote - rootNote);
     }
 
     // Move the playable region (seconds, trimEnd 0 = to the end
@@ -78,6 +97,17 @@ public:
     int rootNote = 60;
     std::atomic<int> trimStartSamples { 0 };
     std::atomic<int> trimEndSamples { 0 };
+    // Auto-slices, in source samples, absolute in the file,
+    // immutable after construction (so the audio thread can read
+    // them at note-on with no lock). Empty = no slicing: the
+    // whole trim plays on every key.
+    std::vector<std::pair<int, int>> slices;
+
+private:
+    double lengthSec() const
+    {
+        return sample != nullptr ? (double) sample->getNumSamples() / sourceSampleRate : 0.0;
+    }
 };
 
 // PhrazeVoice — one voice of the sampler. Duration-preserving
@@ -182,6 +212,10 @@ private:
     // this start — the voice stops at the new end, it does not
     // keep playing the trim length it started with.
     int noteTrimStartSamples = 0;
+    // Slice end (source samples) for this note, or INT_MAX when
+    // the sound has no slices. The voice stops at the nearer of
+    // this and the current trim end (see renderNextBlock).
+    int noteEndSamples = std::numeric_limits<int>::max();
     int currentNote = -1;
     float velocity = 0.0f;
     bool noteIsOn = false;

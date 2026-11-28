@@ -78,6 +78,15 @@ namespace Phraze
         }
     }
 
+    // One auto-sliced region: absolute start/end seconds in the
+    // stored sample file. Slices are detected on import (see
+    // SliceDetector) and map one per key from the root note up.
+    struct Slice
+    {
+        double startSec = 0.0;
+        double endSec = 0.0;
+    };
+
     struct Preset
     {
         juce::String name = "Default Preset";
@@ -132,6 +141,15 @@ namespace Phraze
         double trimStartSec = 0.0;
         double trimEndSec = 0.0; // 0 = to the end of the sample
 
+        // Auto-slices of the sample (SPEC.md §5.1.1): one slice
+        // per key from the root note up. Empty = no slicing, the
+        // whole trim plays on every key (today's single-sample
+        // behaviour). slicesEnabled=false also plays the whole
+        // trim, but keeps the detected slices in the file so
+        // slicing can be turned back on without re-importing.
+        std::vector<Slice> slices;
+        bool slicesEnabled = true;
+
         // ------------------------------------------------------------------
         // JSON (SPEC.md §9). dryDb == -60 is written as null, matching
         // the spec's example ("dryDb": null).
@@ -181,6 +199,19 @@ namespace Phraze
             obj->setProperty ("delayOn", delayOn);
             obj->setProperty ("trimStartSec", trimStartSec);
             obj->setProperty ("trimEndSec", trimEndSec);
+            if (! slices.empty())
+            {
+                juce::Array<juce::var> sliceArr;
+                for (const auto& s : slices)
+                {
+                    juce::Array<juce::var> pair;
+                    pair.add (s.startSec);
+                    pair.add (s.endSec);
+                    sliceArr.add (juce::var (pair));
+                }
+                obj->setProperty ("slices", juce::var (sliceArr));
+            }
+            obj->setProperty ("slicesEnabled", slicesEnabled);
             return juce::var (obj);
         }
 
@@ -229,6 +260,21 @@ namespace Phraze
             // still carry them load with those fields ignored.
             out.trimStartSec = (double) propertyOr (obj, "trimStartSec", 0.0);
             out.trimEndSec   = (double) propertyOr (obj, "trimEndSec", 0.0);
+            out.slices.clear();
+            if (auto slicesVar = obj->getProperty ("slices"); slicesVar.isArray())
+            {
+                for (const auto& item : *slicesVar.getArray())
+                {
+                    if (! item.isArray() || item.getArray()->size() < 2)
+                        continue;
+                    Slice s;
+                    s.startSec = (double) (*item.getArray())[0];
+                    s.endSec = (double) (*item.getArray())[1];
+                    if (s.endSec > s.startSec)
+                        out.slices.push_back (s);
+                }
+            }
+            out.slicesEnabled = (bool) propertyOr (obj, "slicesEnabled", true);
 
             const juce::String keyName = propertyOr (obj, "key", "C").toString();
             out.key = 0;

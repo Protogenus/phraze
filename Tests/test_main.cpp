@@ -14,6 +14,7 @@ void runPitchShiftTests();
 void runFormantPreservationTests();
 void runGlideTests();
 void runUtf8StringTests();
+void runAutoSliceTests();
 void runFactoryPresetTests();
 void runKeyboardRootMarkerTests();
 void runDetuneDiagTests();
@@ -32,6 +33,7 @@ int main()
     runPitchShiftTests();
     runFormantPreservationTests();
     runGlideTests();
+    runAutoSliceTests();
     runFactoryPresetTests();
     runKeyboardRootMarkerTests();
     runDetuneDiagTests();

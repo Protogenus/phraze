@@ -133,6 +133,12 @@ private:
     juce::ComboBox rootKeyBox;
     juce::Label scaleLabel { {}, "Scale Lock" };
     juce::ComboBox scaleBox;
+    // Slices toggle: auto-slicing is on by default after import;
+    // turning it off plays the whole trim as a single sample
+    // again (the slices stay in the preset, so it can be turned
+    // back on). Turning it on for a preset that has no slices
+    // detects them on the current trim first.
+    juce::TextButton slicesButton { "Slices" };
     WaveformDisplay waveformDisplay;
 
     // Transpose / Formant.
@@ -211,5 +217,7 @@ private:
     int lastScale = -1;
     int lastRootNote = -1;
     int lastMode = -1;
+    int lastSlicesEnabled = -1;
+    bool lastHasSample = false;
     std::set<int> lastActiveNotes;
 };

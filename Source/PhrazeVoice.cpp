@@ -1,5 +1,6 @@
 #include "PhrazeVoice.h"
 #include "signalsmith-stretch.h"
+#include <limits>
 
 // The pitch shifter (Signalsmith Stretch, vendored in
 // third_party/signalsmith). Pimpl so the vendored headers are
@@ -270,7 +271,28 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
 
     naturalRatio = currentSound->sourceSampleRate / hostSampleRate;
     const int trimStart = currentSound->getTrimStartSamples();
-    noteTrimStartSamples = trimStart;
+
+    // Slice selection: with slices, the note plays its own slice
+    // (slice 0 on the root key, slice 1 on root+1, clamped to the
+    // last slice) instead of the whole trim. The slice is still
+    // pitch-shifted to the note, exactly like the trim is. The
+    // effective start is the slice start clamped into the trim,
+    // and the stop is the nearer of the slice end and the trim
+    // end (recomputed each block, so a trim drag still caps a
+    // playing slice). Without slices both stay at the trim, so
+    // single-sample behaviour is unchanged.
+    int sliceEnd = std::numeric_limits<int>::max();
+    int noteStart = trimStart;
+    const int sliceIndex = PhrazeSound::sliceIndexForNote (
+        midiNoteNumber, currentSound->rootNote, (int) currentSound->slices.size());
+    if (sliceIndex >= 0)
+    {
+        const auto& slice = currentSound->slices[(size_t) sliceIndex];
+        noteStart = juce::jmax (trimStart, slice.first);
+        sliceEnd = slice.second;
+    }
+    noteTrimStartSamples = noteStart;
+    noteEndSamples = sliceEnd;
 
     const double target = getTargetShift();
     if (settings.glideMs.load() > 0.0f && hasLastShift)
@@ -300,7 +322,7 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
     }
     const int numChannels = currentSound->sample->getNumChannels();
     const int lastIndex = currentSound->sample->getNumSamples() - 1;
-    double pos = (double) trimStart;
+    double pos = (double) noteTrimStartSamples;
     for (int i = 0; i < seekLen; ++i)
     {
         if (pos < (double) (lastIndex + 1))
@@ -379,8 +401,11 @@ void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
     const int numChannels = buffer.getNumChannels();
     // Loaded once per block: the trim is atomic (the waveform can
     // move it from the message thread), so a change mid-block
-    // takes effect on the next block.
-    const int trimEnd = currentSound->getTrimEndSamples();
+    // takes effect on the next block. The stop is the nearer of
+    // the trim end and this note's slice end (INT_MAX without
+    // slices), so a slice never plays past its own end even if
+    // the trim is longer.
+    const int trimEnd = juce::jmin (currentSound->getTrimEndSamples(), noteEndSamples);
     const int lastIndex = buffer.getNumSamples() - 1;
     const double totalSamples = (double) buffer.getNumSamples();
 
