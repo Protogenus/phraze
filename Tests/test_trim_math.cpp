@@ -92,6 +92,18 @@ void runTrimMathTests()
     CHECK (SampleImporter::isSupportedAudioFile (juce::File ("/tmp/x.WAV")));
     CHECK (SampleImporter::isSupportedAudioFile (juce::File ("/tmp/x.aif")));
     CHECK (SampleImporter::isSupportedAudioFile (juce::File ("/tmp/x.flac")));
-    CHECK (! SampleImporter::isSupportedAudioFile (juce::File ("/tmp/x.mp3")));
+    CHECK (SampleImporter::isSupportedAudioFile (juce::File ("/tmp/x.mp3")));
+    CHECK (SampleImporter::isSupportedAudioFile (juce::File ("/tmp/x.MP3")));
     CHECK (! SampleImporter::isSupportedAudioFile (juce::File ("/tmp/x.txt")));
+
+    // The MP3 decoder must actually be registered by
+    // registerBasicFormats (JUCE_USE_MP3AUDIOFORMAT defaults to 1),
+    // otherwise the extension gate above would accept files nothing
+    // can decode.
+    {
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        CHECK (formats.findFormatForFileExtension ("mp3") != nullptr);
+        CHECK (formats.findFormatForFileExtension ("wav") != nullptr);
+    }
 }

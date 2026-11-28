@@ -7,8 +7,11 @@
 // it into a chop. SPEC.md §5.1 and §5.1.1.
 //
 // Rules:
-//  - Accept WAV, AIFF, FLAC. Import cap: 60 s / 100 MB — longer
+//  - Accept WAV, AIFF, FLAC, MP3. Import cap: 60 s / 100 MB — longer
 //    files are rejected with a clear message.
+//    MP3 is decoded to PCM on import (JUCE's built-in MP3 decoder,
+//    already registered by AudioFormatManager::registerBasicFormats)
+//    and stored as WAV in the soundbank, like every other format.
 //  - File <= 2 s: imported as-is, no trim step.
 //  - File > 2 s: the Trim view opens; the default selection is
 //    the first 2 s after the first sample above -40 dBFS.

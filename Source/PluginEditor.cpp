@@ -88,7 +88,7 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     browseButton.onClick = [this]
     {
         fileChooser = std::make_unique<juce::FileChooser> (
-            "Import a vocal file", juce::File(), "*.wav;*.aif;*.aiff;*.flac");
+            "Import a vocal file", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3");
         fileChooser->launchAsync (juce::FileBrowserComponent::openMode
                                       | juce::FileBrowserComponent::canSelectFiles,
                                   [this] (const juce::FileChooser& chooser)

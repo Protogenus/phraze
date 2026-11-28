@@ -16,7 +16,8 @@ static juce::AudioFormatManager& formatManager()
 bool SampleImporter::isSupportedAudioFile (const juce::File& file)
 {
     const juce::String ext = file.getFileExtension().toLowerCase();
-    return ext == ".wav" || ext == ".aif" || ext == ".aiff" || ext == ".flac";
+    return ext == ".wav" || ext == ".aif" || ext == ".aiff" || ext == ".flac"
+        || ext == ".mp3";
 }
 
 int SampleImporter::parseRootNoteFromFilename (const juce::String& filename)
@@ -161,7 +162,7 @@ SampleImporter::LoadResult SampleImporter::loadFile (const juce::File& file)
 
     if (! isSupportedAudioFile (file))
     {
-        result.error = "Unsupported file type. Import WAV, AIFF or FLAC.";
+        result.error = "Unsupported file type. Import WAV, AIFF, FLAC or MP3.";
         return result;
     }
 
