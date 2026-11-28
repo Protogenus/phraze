@@ -11,6 +11,17 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Only the latest build runs per branch: a new push cancels any
+# in-progress run on the same ref. Merging several PRs in quick
+# succession used to start a full main build per merge; now the
+# earlier ones are cancelled and only the last one — which contains
+# all the merges — compiles to the end. The group is per ref, so a
+# PR build can never cancel a main build or vice versa. Cancelled
+# runs show as "cancelled", not failed.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   actions: write
