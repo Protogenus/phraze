@@ -67,7 +67,7 @@ Right — Utility Icon Buttons (3 square dark buttons):
 
 ### A. VOCAL LIBRARY (Top-Left Panel)
 
-- Panel Header: small purple diamond + VOCAL LIBRARY (16 pt).
+- Panel Header: small purple diamond + VOCAL LIBRARY (18 pt).
 - No dropzone and no drag-and-drop: import is via the Browse...
   button only (dark bordered button, at the bottom of the panel).
 - Sample List fills the panel:
@@ -90,7 +90,7 @@ and asked for a waveform display instead. The Scale Lock and Key
 dropdowns are kept — they are functional controls — in a slim
 strip above the waveform.
 
-- Panel Header: small purple diamond + WAVEFORM (16 pt).
+- Panel Header: small purple diamond + WAVEFORM (18 pt).
 - Top Controls Row (2 dropdowns, slim strip):
   - Left: Label Scale Lock above dropdown showing
     Chromatic (▼).
@@ -137,7 +137,7 @@ strip above the waveform.
 
 ### A. VOICE CONTROLS (Bottom-Left Panel)
 
-- Panel Header: small purple diamond + VOICE CONTROLS (16 pt)
+- Panel Header: small purple diamond + VOICE CONTROLS (18 pt)
 - Four Rotary Knobs arranged evenly in a row. Each has a label
   above, a dark metallic rotary knob with a glowing purple/violet
   arc ring, and a readout box below:
@@ -168,9 +168,15 @@ strip above the waveform.
 
 ### B. MIX (Bottom-Center Panel)
 
-- Panel Header: small purple diamond + MIX (16 pt). The diamond
+- Panel Header: small purple diamond + MIX (18 pt). The diamond
   is the same on every panel title (VOCAL LIBRARY, WAVEFORM,
-  VOICE CONTROLS, MIX, EFFECTS).
+  VOICE CONTROLS, MIX, EFFECTS). Title layout rule: the title
+  text box is panelY+8 to panelY+32 in design pixels (all
+  offsets scaled by the window scale), the diamond's centre is
+  the title text box centre so it sits on the same line as the
+  title at any window size, and the nearest content below is
+  at least 2 design px below the title box — no title ever
+  overlaps another element.
 - Three Vertical Faders (Sliders) side-by-side. Each has a label
   above, a vertical slot with a glowing purple/violet fill bar
   and a slim pill fader thumb, and a dB readout box below:
@@ -183,7 +189,7 @@ strip above the waveform.
 
 ### C. EFFECTS (Bottom-Right Panel)
 
-- Panel Header: small purple diamond + EFFECTS (16 pt); power
+- Panel Header: small purple diamond + EFFECTS (18 pt); power
   toggle button (glowing purple power icon in a dark rounded
   square) on the top-right.
 - Split into Two Sub-columns by a vertical divider line:

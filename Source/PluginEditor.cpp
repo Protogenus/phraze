@@ -388,21 +388,39 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
 
         if (header.isNotEmpty())
         {
-            // Small purple diamond beside the title — the same
-            // shape, size and colour on every panel (it was
-            // previously only on the Mix panel).
+            // Panel title + diamond. Every offset here is a design
+            // pixel multiplied by the window scale, so the title,
+            // the diamond and the content below all move together
+            // at any window size. (The old code mixed raw pixel
+            // offsets — title box at +8 with a fixed 22 px height,
+            // diamond at +19*s — with scaled content positions, so
+            // at any size other than 100% the title drifted into
+            // the labels below it and the diamond sat ~7 px above
+            // the text. The title box bottom is panelY+32 design;
+            // the nearest content below is the Waveform labels at
+            // +34 and the Effects sub-labels at +36, so there is
+            // always a clean gap.)
             const float s = uiScale();
+            const float titleX = (float) panel.getX() + 30.0f * s;
+            const float titleY = (float) panel.getY() + 8.0f * s;
+            const float titleW = (float) panel.getWidth() - 32.0f * s;
+            const float titleH = 24.0f * s;
+
+            // Small purple diamond beside the title — the same
+            // shape, size and colour on every panel. Its centre is
+            // the title text box centre, so it sits on the same
+            // line as the title at every window size.
             juce::Path diamond;
             const float cx = (float) panel.getX() + 16.0f * s;
-            const float cy = (float) panel.getY() + 19.0f * s;
+            const float cy = titleY + titleH * 0.5f;
             diamond.addPolygon (juce::Point<float> (cx, cy), 4, 5.0f * s,
                                 juce::MathConstants<float>::pi * 0.25f);
             g.setColour (PhrazeLookAndFeel::accentPurple);
             g.fillPath (diamond);
+
             g.setColour (PhrazeLookAndFeel::textMuted);
-            g.setFont (scaledHeaderFont (16));
-            g.drawText (header, (int) ((float) panel.getX() + 30.0f * s),
-                        panel.getY() + 8, panel.getWidth() - 32, 22,
+            g.setFont (scaledHeaderFont (18));
+            g.drawText (header, (int) titleX, (int) titleY, (int) titleW, (int) titleH,
                         juce::Justification::centredLeft, true);
         }
     };
@@ -452,11 +470,15 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
                 juce::Justification::centredLeft, true);
 
     // Voice Controls knob labels.
+    // The offsets are design pixels scaled by the window scale —
+    // the old raw -26 px offset did not scale, so at small window
+    // sizes the labels drifted up into the panel title.
+    const float s = uiScale();
     g.setFont (scaledHeaderFont (13));
     auto knobLabel = [&] (const juce::Slider& knob, const juce::String& text)
     {
         const auto kb = knob.getBounds();
-        g.drawText (text, kb.getX(), kb.getY() - 26, kb.getWidth(), 18,
+        g.drawText (text, kb.getX(), (int) (kb.getY() - 26.0f * s), kb.getWidth(), (int) (18.0f * s),
                     juce::Justification::centred, true);
     };
     knobLabel (pitchKnob, "Pitch");
@@ -468,7 +490,7 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
     auto faderLabel = [&] (const juce::Slider& slider, const juce::String& text)
     {
         const auto sb = slider.getBounds();
-        g.drawText (text, sb.getX(), sb.getY() - 26, sb.getWidth(), 18,
+        g.drawText (text, sb.getX(), (int) (sb.getY() - 26.0f * s), sb.getWidth(), (int) (18.0f * s),
                     juce::Justification::centred, true);
     };
     faderLabel (drySlider, "Dry");
@@ -484,11 +506,11 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
     const auto dividerX = design (effectsX + 292, lowerY + 40, 1, lowerH - 56);
     g.fillRect (dividerX);
 
-    // Effects knob labels.
+    // Effects knob labels (offsets in design pixels, scaled).
     auto smallKnobLabel = [&] (const juce::Slider& knob, const juce::String& text)
     {
         const auto kb = knob.getBounds();
-        g.drawText (text, kb.getX(), kb.getY() - 22, kb.getWidth(), 16,
+        g.drawText (text, kb.getX(), (int) (kb.getY() - 22.0f * s), kb.getWidth(), (int) (16.0f * s),
                     juce::Justification::centred, true);
     };
     smallKnobLabel (reverbMixKnob, "Mix");
@@ -503,9 +525,12 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
     g.setColour (PhrazeLookAndFeel::panelBorder);
     g.drawRoundedRectangle (statusBar.toFloat().reduced (0.5f), 6.0f, 1.0f);
 
-    // Glowing purple dot before the status text.
+    // Glowing purple dot before the status text (offset and size
+    // in design pixels, scaled — the old raw 14/8 px values let
+    // the dot overlap the status text at small window sizes).
     g.setColour (PhrazeLookAndFeel::accentBright);
-    g.fillEllipse ((float) statusBar.getX() + 14.0f, (float) statusBar.getCentreY() - 4.0f, 8.0f, 8.0f);
+    g.fillEllipse ((float) statusBar.getX() + 14.0f * s, (float) statusBar.getCentreY() - 4.0f * s,
+                   8.0f * s, 8.0f * s);
 }
 
 //======================================================================
