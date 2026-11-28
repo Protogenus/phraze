@@ -33,16 +33,14 @@
 //      the pitch-shift CPU test, so the cost of each preset is
 //      comparable.
 //
-// This is a diagnostic, not a pass/fail test: the shifted
-// modulation numbers are PRINTED, not asserted (asserting them
-// small would fail on the current presetCheaper build, which is
-// the behaviour under investigation). Only sanity checks are
-// asserted: renders are non-silent and the root render is flat.
-//
-// Build with -DPHRAZE_SHIFTER_PRESET_DEFAULT=ON to measure the
-// library's default (larger-FFT) preset instead of presetCheaper;
-// the product default is presetCheaper and this switch exists
-// only to A/B the modulation.
+// This is a regression test for the shifter preset: the product
+// uses Signalsmith presetDefault (larger FFT). presetCheaper's
+// smaller FFT produced a 25 Hz overlap-add ripple on shifted
+// notes (RMS depth 0.144 at +7 / 0.161 at +12, harmonics breathing
+// 10-23% at exactly the 25 Hz frame rate), so the shifted RMS
+// depths are ASSERTED small here — they would fail on
+// presetCheaper. Only the root's flatness was asserted before;
+// the shifted numbers were printed, not asserted.
 #include "test_harness.h"
 #include "PluginProcessor.h"
 #include <chrono>
@@ -327,11 +325,7 @@ namespace
 
 void runModulationDiagTests()
 {
-#if defined (PHRAZE_SHIFTER_PRESET_DEFAULT)
     std::printf ("modulation diag: shifter preset = presetDefault (block 5292, interval 1323, frame rate 33.3 Hz)\n");
-#else
-    std::printf ("modulation diag: shifter preset = presetCheaper (block 4410, interval 1764, frame rate 25 Hz)\n");
-#endif
 
     const juce::File tempBank = juce::File::getSpecialLocation (juce::File::tempDirectory)
                                     .getChildFile ("PhrazeTests-ModDiag");
@@ -394,10 +388,14 @@ void runModulationDiagTests()
     CHECK (root.depth < 0.05);
 
     // 2. Fifth (64): +7 st (f0 329.6 Hz). 3. Octave (69): +12 st
-    // (f0 440 Hz). Numbers printed, not asserted: this is the
-    // effect itself.
-    measure (64, "fifth 64", 7.0, 329.63);
-    measure (69, "octave 69", 12.0, 440.0);
+    // (f0 440 Hz). With presetDefault the level pump is gone:
+    // measured RMS depth 0.017 / 0.021 (root baseline 0.007),
+    // vs 0.144 / 0.161 on presetCheaper. Asserted small here so
+    // a return to the cheaper preset fails the suite.
+    const EnvelopeStats fifth = measure (64, "fifth 64", 7.0, 329.63);
+    CHECK (fifth.rmsDepth < 0.05);
+    const EnvelopeStats octave = measure (69, "octave 69", 12.0, 440.0);
+    CHECK (octave.rmsDepth < 0.05);
 
     // 4. CPU: 16 simultaneous voices (both synths = up to 32
     // stretchers), same method as the pitch-shift CPU test.

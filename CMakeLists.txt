@@ -93,18 +93,6 @@ target_compile_definitions (PHRAZE PRIVATE
     JUCE_VST3_CAN_REPLACE_VST2=0
 )
 
-# Diagnostic only (lfo-investigation): build with
-# -DPHRAZE_SHIFTER_PRESET_DEFAULT=ON to measure the Signalsmith
-# default (larger-FFT) preset instead of presetCheaper. The
-# product default is presetCheaper; this switch exists only to
-# A/B the LFO/phaser modulation in Tests/test_modulation_diag.cpp.
-# Do not ship it enabled.
-option (PHRAZE_SHIFTER_PRESET_DEFAULT
-        "Diagnostic: use Signalsmith presetDefault instead of presetCheaper" OFF)
-if (PHRAZE_SHIFTER_PRESET_DEFAULT)
-    target_compile_definitions (PHRAZE PUBLIC PHRAZE_SHIFTER_PRESET_DEFAULT)
-endif()
-
 # Signalsmith Stretch (vendored in third_party/signalsmith):
 # duration-preserving pitch shifting for the voices. PUBLIC so
 # the test binary (which links PHRAZE and includes the voice
@@ -166,9 +154,6 @@ target_compile_definitions (PhrazeTests PRIVATE
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
 )
-if (PHRAZE_SHIFTER_PRESET_DEFAULT)
-    target_compile_definitions (PhrazeTests PRIVATE PHRAZE_SHIFTER_PRESET_DEFAULT)
-endif()
 
 target_link_libraries (PhrazeTests PRIVATE
     PHRAZE

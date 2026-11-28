@@ -6,7 +6,7 @@
 // only parsed here, not by every file that includes the voice.
 //
 // One stretcher per voice. It is configured for the host rate
-// (presetCheaper, stereo) and primed per note with outputSeek,
+// (presetDefault, stereo) and primed per note with outputSeek,
 // so the first output aligns with the trim start. The voice
 // streams the sample through it at the natural rate; the
 // stretcher changes only the pitch, never the duration.
@@ -27,15 +27,15 @@ struct PhrazeVoice::VoicePitchShifter
         // in prepareToPlay, and startNote prepares again.
         if (sampleRate <= 0.0 || sampleRate == preparedRate)
             return;
-        // DIAGNOSTIC ONLY (lfo-investigation): the product default
-        // is presetCheaper. Build with -DPHRAZE_SHIFTER_PRESET_DEFAULT=ON
-        // to A/B the library's default (larger-FFT) preset; see
-        // Tests/test_modulation_diag.cpp. Do not ship it enabled.
-#if defined (PHRAZE_SHIFTER_PRESET_DEFAULT)
+        // presetDefault (the library's larger-FFT preset), not
+        // presetCheaper: presetCheaper's smaller FFT produced a
+        // 25 Hz overlap-add ripple on shifted notes — the level
+        // pumped ~15% and harmonics breathed 10-23% at exactly
+        // the 25 Hz frame rate (see Tests/test_modulation_diag.cpp).
+        // presetDefault removes the pump; it costs ~1.4x the CPU
+        // (82% vs 54-63% of one core at 16 voices) and stays well
+        // under one core.
         stretch.presetDefault (2, (float) sampleRate);
-#else
-        stretch.presetCheaper (2, (float) sampleRate);
-#endif
         // Formant-preserving pitch shift: keep the spectral
         // envelope (the formants that make a vowel sound like
         // that vowel) in place while the pitch moves.
