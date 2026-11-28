@@ -505,6 +505,19 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
             }
             else if (note >= 24 && note <= 95)
             {
+                // Scale lock: MIDI notes follow the same rule as the
+                // GUI keyboard. In Chromatic mode every note is in
+                // scale, so nothing is filtered. Out-of-scale notes
+                // make no sound. This covers FL Studio's typing
+                // keyboard, the piano roll, and MIDI controllers —
+                // they all arrive as identical MIDI notes, so the
+                // plugin cannot tell them apart; the filter applies
+                // to all of them. Note-offs are NOT filtered, so a
+                // note can always be stopped even if the scale
+                // changed while it was held (no stuck notes).
+                if (! ScaleLock::isNoteInScale (note, currentKey.load(), getCurrentScale()))
+                    continue;
+
                 const uint64_t bit = 1ULL << (note % 64);
                 if (note < 64) activeNotesLow.fetch_or (bit);
                 else           activeNotesHigh.fetch_or (bit);

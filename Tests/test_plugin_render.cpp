@@ -134,6 +134,26 @@ void runPluginRenderTests()
     for (int i = 0; i < 30; ++i)
         processOneBlock (proc, {});
 
+    // 6. MIDI scale filter: with Scale Lock on Major and Key C
+    // (set by the keyswitch test above), an out-of-scale MIDI
+    // note (C#, MIDI 61) makes no sound, while an in-scale note
+    // (D, MIDI 62) sounds. In Chromatic mode the out-of-scale
+    // note sounds again (Chromatic filters nothing).
+    proc.setChoiceParameter ("scale", 1); // Major
+    CHECK (proc.getCurrentScale() == ScaleLock::Scale::Major);
+    CHECK (proc.getCurrentKey() == 0); // C
+    CHECK_NEAR (processOneBlock (proc, noteOn (61)), 0.0, 1e-9); // C# — out of C Major
+    processOneBlock (proc, noteOff (61));
+    CHECK (processOneBlock (proc, noteOn (62)) > 0.01); // D — in C Major
+    processOneBlock (proc, noteOff (62));
+    for (int i = 0; i < 30; ++i)
+        processOneBlock (proc, {});
+    proc.setChoiceParameter ("scale", 0); // Chromatic
+    CHECK (processOneBlock (proc, noteOn (61)) > 0.01); // C# sounds in Chromatic
+    processOneBlock (proc, noteOff (61));
+    for (int i = 0; i < 30; ++i)
+        processOneBlock (proc, {});
+
     // Restore the machine's settings and clean up.
     if (props != nullptr)
     {

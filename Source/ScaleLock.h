@@ -2,12 +2,15 @@
 
 #include <JuceHeader.h>
 
-// ScaleLock — the Key/Scale tables for the GUI keyboard filter.
+// ScaleLock — the Key/Scale tables for the scale lock.
 //
-// SPEC.md §5.3: the scale lock applies to the GUI keyboard ONLY.
-// MIDI in the vocal zone plays all notes, unfiltered. The engine
-// itself is always chromatic. This class is pure logic (no audio,
-// no GUI) so it can be unit-tested.
+// SPEC.md §5.3: the scale lock applies to the GUI keyboard AND
+// to MIDI input (typing keyboard, piano roll, MIDI controller).
+// Out-of-scale notes in the vocal zone make no sound. In
+// Chromatic mode every note is in scale, so nothing is filtered.
+// Keyswitch notes (C0-B0) are never filtered — they set the Key.
+// The engine itself is always chromatic. This class is pure logic
+// (no audio, no GUI) so it can be unit-tested.
 namespace ScaleLock
 {
     enum class Scale
