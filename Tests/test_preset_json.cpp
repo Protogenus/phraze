@@ -99,7 +99,7 @@ void runPresetJsonTests()
         CHECK (minimal.name == "Bare");
         CHECK (minimal.mode == Phraze::Mode::Chop);
         CHECK (minimal.rootNote == 60);
-        CHECK_NEAR (minimal.dryDb, -60.0, 1e-6);
+        CHECK_NEAR (minimal.dryDb, 0.0, 1e-6); // missing dryDb = new default (0.0 dB)
     }
 
     // forNewSample picks up the mode's default Attack/Release.

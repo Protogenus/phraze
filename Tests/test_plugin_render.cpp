@@ -177,9 +177,14 @@ void runPluginRenderTests()
         processOneBlock (proc, {});
 
     // 7. Trim-view preview: startPreview plays the selection
-    // through the plugin output with no note held, and
-    // stopPreview silences it. (Regression test: the TrimView
-    // Preview button was reported to do nothing.)
+    // through the plugin output with no note held, for the FULL
+    // selection length (not just a blip), and stopPreview
+    // silences it. (Regression test: the TrimView Play button
+    // was reported to play only ~0.5 ms of audio. The old test
+    // only checked the max RMS over 10 blocks, which passes
+    // even if the preview dies after a few samples — this one
+    // requires audible audio in every block up to the end of
+    // the 1 s selection.)
     {
         juce::AudioBuffer<float> sine (2, 44100);
         for (int i = 0; i < 44100; ++i)
@@ -190,10 +195,18 @@ void runPluginRenderTests()
             sine.setSample (1, i, s);
         }
         proc.startPreview (sine, 44100.0, 0.0, 1.0, 60);
-        double previewRms = 0.0;
-        for (int i = 0; i < 10; ++i)
-            previewRms = juce::jmax (previewRms, processOneBlock (proc, {}));
-        CHECK (previewRms > 0.01);
+        // Render the full 1 s selection (86 blocks of 512) and
+        // record the last block with audible audio.
+        int lastAudibleBlock = -1;
+        for (int i = 0; i < 86; ++i)
+        {
+            const double rms = processOneBlock (proc, {});
+            if (rms > 0.01)
+                lastAudibleBlock = i;
+        }
+        std::printf ("preview: last audible block = %d of 86 (1 s selection)\n",
+                     lastAudibleBlock);
+        CHECK (lastAudibleBlock >= 80); // audible through ~the full 1 s
         proc.stopPreview();
         double afterRms = 0.0;
         for (int i = 0; i < 10; ++i)
@@ -206,6 +219,9 @@ void runPluginRenderTests()
     // — and NOT 71, the major 7th. The 7th was dropped because it
     // made chords sound out of tune (11 semitones sits a semitone
     // below the octave, so its harmonics beat against the root).
+    // Verified diatonic too: C in C Major is {60, 64, 67} and
+    // D in C Major is {62, 65, 69} (D minor triad) — the 3rd and
+    // 5th are the correct diatonic intervals by scale degree.
     {
         auto* modeParam = proc.apvts.getParameter ("mode");
         CHECK (modeParam != nullptr);
@@ -223,6 +239,64 @@ void runPluginRenderTests()
         processOneBlock (proc, noteOff (60));
         for (int i = 0; i < 30; ++i)
             processOneBlock (proc, {});
+
+        // Diatonic: C in C Major is a major triad, D in C Major
+        // is a minor triad.
+        setKey (0); // C
+        setScale (1); // Major
+        processOneBlock (proc, noteOn (60));
+        const auto notesC = proc.getActiveNotesSnapshot();
+        CHECK (notesC.size() == 3);
+        CHECK (notesC.count (60) > 0);
+        CHECK (notesC.count (64) > 0);
+        CHECK (notesC.count (67) > 0);
+        processOneBlock (proc, noteOff (60));
+        for (int i = 0; i < 30; ++i)
+            processOneBlock (proc, {});
+        processOneBlock (proc, noteOn (62)); // D
+        const auto notesD = proc.getActiveNotesSnapshot();
+        CHECK (notesD.size() == 3);
+        CHECK (notesD.count (62) > 0);
+        CHECK (notesD.count (65) > 0); // minor 3rd (F)
+        CHECK (notesD.count (69) > 0); // 5th (A)
+        processOneBlock (proc, noteOff (62));
+        for (int i = 0; i < 30; ++i)
+            processOneBlock (proc, {});
+        setScale (0); // back to Chromatic
+    }
+
+    // 9. Selecting a mode sets the best defaults for it: the
+    // Attack/Release knobs jump to the mode's defaults and Glide
+    // goes to 0, so the user gets the best experience for that
+    // mode immediately.
+    {
+        auto* modeParam = proc.apvts.getParameter ("mode");
+        auto* attackParam = proc.apvts.getParameter ("attack");
+        auto* releaseParam = proc.apvts.getParameter ("release");
+        auto* glideParam = proc.apvts.getParameter ("glide");
+        CHECK (modeParam != nullptr && attackParam != nullptr
+               && releaseParam != nullptr && glideParam != nullptr);
+        auto setMode = [&] (float index)
+        {
+            modeParam->setValueNotifyingHost (
+                modeParam->getNormalisableRange().convertTo0to1 (index));
+        };
+        auto paramValue = [] (juce::RangedAudioParameter* p)
+        {
+            return p->getNormalisableRange().convertFrom0to1 (p->getValue());
+        };
+        setMode (1.0f); // Chord
+        CHECK_NEAR (paramValue (attackParam), 5.0, 1e-4);
+        CHECK_NEAR (paramValue (releaseParam), 300.0, 1e-4);
+        CHECK_NEAR (paramValue (glideParam), 0.0, 1e-6);
+        setMode (2.0f); // Note
+        CHECK_NEAR (paramValue (attackParam), 80.0, 1e-4);
+        CHECK_NEAR (paramValue (releaseParam), 500.0, 1e-4);
+        CHECK_NEAR (paramValue (glideParam), 0.0, 1e-6);
+        setMode (0.0f); // Chop
+        CHECK_NEAR (paramValue (attackParam), 2.0, 1e-4);
+        CHECK_NEAR (paramValue (releaseParam), 120.0, 1e-4);
+        CHECK_NEAR (paramValue (glideParam), 0.0, 1e-6);
     }
 
     // Restore the machine's settings and clean up.

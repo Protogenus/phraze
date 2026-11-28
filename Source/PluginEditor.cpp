@@ -102,7 +102,6 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
                                           startImport (file);
                                   });
     };
-    addAndMakeVisible (dropzone);
     addAndMakeVisible (browseButton);
     sampleViewport.setViewedComponent (&sampleList, false);
     sampleViewport.setScrollBarsShown (true, false);
@@ -373,9 +372,21 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
 
         if (header.isNotEmpty())
         {
+            // Small purple diamond beside the title — the same
+            // shape, size and colour on every panel (it was
+            // previously only on the Mix panel).
+            const float s = uiScale();
+            juce::Path diamond;
+            const float cx = (float) panel.getX() + 16.0f * s;
+            const float cy = (float) panel.getY() + 19.0f * s;
+            diamond.addPolygon (juce::Point<float> (cx, cy), 4, 5.0f * s,
+                                juce::MathConstants<float>::pi * 0.25f);
+            g.setColour (PhrazeLookAndFeel::accentPurple);
+            g.fillPath (diamond);
             g.setColour (PhrazeLookAndFeel::textMuted);
-            g.setFont (scaledHeaderFont (13));
-            g.drawText (header, panel.getX() + 16, panel.getY() + 10, panel.getWidth() - 32, 18,
+            g.setFont (scaledHeaderFont (16));
+            g.drawText (header, (int) ((float) panel.getX() + 30.0f * s),
+                        panel.getY() + 8, panel.getWidth() - 32, 22,
                         juce::Justification::centredLeft, true);
         }
     };
@@ -413,7 +424,7 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (design (waveformX, upperY, waveformW, upperH), "WAVEFORM");
     drawPanel (design (transposeX, upperY, transposeW, upperH), "");
     drawPanel (design (voiceX, lowerY, voiceW, lowerH), "VOICE CONTROLS");
-    drawPanel (design (mixX, lowerY, mixW, lowerH), ""); // header drawn with the diamond below
+    drawPanel (design (mixX, lowerY, mixW, lowerH), "MIX");
     drawPanel (design (effectsX, lowerY, effectsW, lowerH), "EFFECTS");
 
     // Transpose / Formant headers (inside the shared panel).
@@ -469,22 +480,6 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
     smallKnobLabel (delayMixKnob, "Mix");
     smallKnobLabel (delayFeedbackKnob, "Feedback");
 
-    // Mix header diamond + label (the diamond sits where the
-    // panel header text would start, so the text is offset).
-    {
-        const auto mixPanel = design (mixX, lowerY, mixW, lowerH);
-        juce::Path diamond;
-        const float cx = (float) mixPanel.getX() + 16.0f;
-        const float cy = (float) mixPanel.getY() + 19.0f;
-        diamond.addPolygon (juce::Point<float> (cx, cy), 4, 5.0f, juce::MathConstants<float>::pi * 0.25f);
-        g.setColour (PhrazeLookAndFeel::accentPurple);
-        g.fillPath (diamond);
-        g.setColour (PhrazeLookAndFeel::textMuted);
-        g.setFont (scaledHeaderFont (13));
-        g.drawText ("MIX", mixPanel.getX() + 30, mixPanel.getY() + 10, 60, 18,
-                    juce::Justification::centredLeft, true);
-    }
-
     // ---- Status bar --------------------------------------------------
     const auto statusBar = design (16, statusY, 1504, statusH);
     g.setColour (PhrazeLookAndFeel::panelBgDark);
@@ -515,10 +510,10 @@ void PhrazeAudioProcessorEditor::resized()
     deleteButton.setBounds (design (1432, 16, 40, 40));
     settingsButton.setBounds (design (1480, 16, 40, 40));
 
-    // Vocal Library.
-    dropzone.setBounds (design (libraryX + 16, upperY + 48, 200, 300));
-    browseButton.setBounds (design (libraryX + 58, upperY + 288, 120, 32));
-    sampleViewport.setBounds (design (libraryX + 232, upperY + 48, 230, 300));
+    // Vocal Library: no dropzone — the file list fills the
+    // panel, with the Browse button at the bottom.
+    sampleViewport.setBounds (design (libraryX + 16, upperY + 48, 454, 280));
+    browseButton.setBounds (design (libraryX + 16, upperY + 340, 120, 32));
 
     // Scale Lock & Key.
     scaleLabel.setBounds (design (waveformX + 16, upperY + 34, 300, 18));
@@ -565,12 +560,13 @@ void PhrazeAudioProcessorEditor::resized()
 
     // Effects.
     effectsPowerButton.setBounds (design (effectsX + effectsW - 52, lowerY + 12, 36, 36));
-    // Small power toggles next to the Reverb / Delay labels, so each
-    // effect can be bypassed on its own.
-    reverbPowerButton.setBounds (design (effectsX + 90, lowerY + 32, 28, 28));
-    delayPowerButton.setBounds (design (effectsX + 375, lowerY + 32, 28, 28));
+    // Power toggles at the end of the same row as each effect's
+    // dropdown, so Reverb can be on while Delay is off (and vice
+    // versa) without a stray button beside the label.
     reverbTypeBox.setBounds (design (effectsX + 16, lowerY + 58, 200, 32));
+    reverbPowerButton.setBounds (design (effectsX + 224, lowerY + 58, 32, 32));
     delayTimeBox.setBounds (design (effectsX + 305, lowerY + 58, 200, 32));
+    delayPowerButton.setBounds (design (effectsX + 513, lowerY + 58, 32, 32));
     const int fxKnobW = 90, fxKnobH = 90, fxKnobY = lowerY + 118;
     reverbMixKnob.setBounds (design (effectsX + 29, fxKnobY, fxKnobW, fxKnobH));
     reverbSizeKnob.setBounds (design (effectsX + 149, fxKnobY, fxKnobW, fxKnobH));
@@ -1100,38 +1096,7 @@ void PhrazeAudioProcessorEditor::checkSoundbankState()
 }
 
 //======================================================================
-// Drag & drop and MIDI Learn
-
-bool PhrazeAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
-{
-    for (const auto& f : files)
-        if (SampleImporter::isSupportedAudioFile (juce::File (f)))
-            return true;
-    return false;
-}
-
-void PhrazeAudioProcessorEditor::fileDragEnter (const juce::StringArray&, int, int)
-{
-    dropzone.setHighlighted (true);
-}
-
-void PhrazeAudioProcessorEditor::fileDragExit (const juce::StringArray&)
-{
-    dropzone.setHighlighted (false);
-}
-
-void PhrazeAudioProcessorEditor::filesDropped (const juce::StringArray& files, int, int)
-{
-    dropzone.setHighlighted (false);
-    for (const auto& f : files)
-    {
-        if (SampleImporter::isSupportedAudioFile (juce::File (f)))
-        {
-            startImport (juce::File (f));
-            break;
-        }
-    }
-}
+// MIDI Learn
 
 void PhrazeAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
 {
@@ -1224,51 +1189,6 @@ void PhrazeAudioProcessorEditor::IconButton::paintButton (juce::Graphics& g,
         g.drawEllipse (cx - 5.5f, cy - 5.5f, 11.0f, 11.0f, 1.8f);
         g.fillEllipse (cx - 1.8f, cy - 1.8f, 3.6f, 3.6f);
     }
-}
-
-void PhrazeAudioProcessorEditor::Dropzone::setHighlighted (bool h)
-{
-    if (h != highlighted)
-    {
-        highlighted = h;
-        repaint();
-    }
-}
-
-void PhrazeAudioProcessorEditor::Dropzone::paint (juce::Graphics& g)
-{
-    const auto bounds = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff0d0c14));
-    g.fillRoundedRectangle (bounds, 8.0f);
-    g.setColour (highlighted ? PhrazeLookAndFeel::accentBright : PhrazeLookAndFeel::panelBorder);
-    const float dash[] = { 6.0f, 5.0f };
-    g.drawDashedLine (juce::Line<float> (bounds.getX() + 8.0f, bounds.getY() + 1.0f,
-                                         bounds.getRight() - 8.0f, bounds.getY() + 1.0f),
-                      dash, 2);
-    g.drawRoundedRectangle (bounds.reduced (0.5f), 8.0f, highlighted ? 1.5f : 1.0f);
-
-    // Folder icon.
-    const float cx = bounds.getCentreX();
-    const float fy = bounds.getY() + 42.0f;
-    juce::Path folder;
-    folder.startNewSubPath (cx - 26.0f, fy);
-    folder.lineTo (cx - 14.0f, fy);
-    folder.lineTo (cx - 10.0f, fy + 7.0f);
-    folder.lineTo (cx + 26.0f, fy + 7.0f);
-    folder.lineTo (cx + 26.0f, fy + 34.0f);
-    folder.lineTo (cx - 26.0f, fy + 34.0f);
-    folder.closeSubPath();
-    g.setColour (PhrazeLookAndFeel::textMuted);
-    g.strokePath (folder, juce::PathStrokeType (1.8f));
-
-    g.setColour (PhrazeLookAndFeel::textLight);
-    g.setFont (juce::Font (juce::FontOptions (15.0f)));
-    g.drawText ("Drag & Drop Vocal Files", bounds.withY (fy + 48.0f).withHeight (20),
-                juce::Justification::centred, true);
-    g.setColour (PhrazeLookAndFeel::textMuted);
-    g.setFont (juce::Font (juce::FontOptions (13.0f)));
-    g.drawText ("or", bounds.withY (fy + 74.0f).withHeight (18),
-                juce::Justification::centred, true);
 }
 
 PhrazeAudioProcessorEditor::SampleRow::SampleRow (const juce::File& f, bool isSelected,

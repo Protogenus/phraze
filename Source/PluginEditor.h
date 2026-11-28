@@ -20,8 +20,7 @@
 // size, so the window can be resized (fixed 3:2 aspect) and the
 // faceplate scales uniformly.
 class PhrazeAudioProcessorEditor : public juce::AudioProcessorEditor,
-                                   public juce::Timer,
-                                   public juce::FileDragAndDropTarget
+                                   public juce::Timer
 {
 public:
     explicit PhrazeAudioProcessorEditor (PhrazeAudioProcessor&);
@@ -30,11 +29,6 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void timerCallback() override;
-
-    bool isInterestedInFileDrag (const juce::StringArray& files) override;
-    void fileDragEnter (const juce::StringArray& files, int x, int y) override;
-    void fileDragExit (const juce::StringArray& files) override;
-    void filesDropped (const juce::StringArray& files, int x, int y) override;
 
     void mouseDown (const juce::MouseEvent& e) override;
 
@@ -86,14 +80,6 @@ private:
         Icon icon;
     };
 
-    // The Vocal Library dropzone.
-    struct Dropzone : public juce::Component
-    {
-        void setHighlighted (bool highlighted);
-        void paint (juce::Graphics& g) override;
-        bool highlighted = false;
-    };
-
     // One row of the Vocal Library file list.
     struct SampleRow : public juce::Component
     {
@@ -120,8 +106,8 @@ private:
     IconButton deleteButton { IconButton::Icon::Delete };
     IconButton settingsButton { IconButton::Icon::Settings };
 
-    // Vocal Library.
-    Dropzone dropzone;
+    // Vocal Library: the file list fills the panel; import is
+    // via the Browse button only (no drag-and-drop).
     juce::TextButton browseButton { "Browse..." };
     juce::Viewport sampleViewport;
     juce::Component sampleList;
@@ -149,7 +135,7 @@ private:
     // Voice Controls.
     juce::Slider pitchKnob, glideKnob, attackKnob, releaseKnob;
     juce::Label pitchValueLabel { {}, "0 st" };
-    juce::Label glideValueLabel { {}, "50 ms" };
+    juce::Label glideValueLabel { {}, "0 ms" };
     juce::Label attackValueLabel { {}, "2 ms" };
     juce::Label releaseValueLabel { {}, "120 ms" };
     // Mode switch (Chop / Chord / Note): a segmented control, always
@@ -164,7 +150,7 @@ private:
 
     // Mix.
     juce::Slider drySlider, voiceSlider, reverbSlider;
-    juce::Label dryValueLabel { {}, juce::String::fromUTF8 ("-∞ dB") };
+    juce::Label dryValueLabel { {}, "0.0 dB" };
     juce::Label voiceValueLabel { {}, "0.0 dB" };
     juce::Label reverbValueLabel { {}, "0.0 dB" };
 

@@ -12,7 +12,7 @@ struct VoiceSettings
 {
     std::atomic<float> attackMs { 2.0f };
     std::atomic<float> releaseMs { 120.0f };
-    std::atomic<float> glideMs { 50.0f };
+    std::atomic<float> glideMs { 0.0f };
     std::atomic<float> pitchSt { 0.0f };
     std::atomic<float> transposeSt { 0.0f };
     std::atomic<float> tuneSt { 0.0f };

@@ -62,15 +62,15 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
         return;
     }
 
-    // Whether this voice was already sounding before this note.
-    // Glide only applies on a true legato retrigger (the previous
-    // note still held); a fresh or choked voice starts straight at
-    // the new pitch. Otherwise every chop after the first swoops
-    // from the previous note's pitch for ~50 ms (the Glide default),
-    // which smears the chops and makes them sound less punchy —
-    // Voxana has no glide knob and almost certainly glides at 0.
-    const bool wasPlaying = noteIsOn;
-
+    // Glide is a proper portamento: when glideMs > 0, a new note
+    // slides from the previous note's pitch (lastRatio) to the
+    // new pitch. It applies whether or not the previous note is
+    // still held. With Glide at 0 (the default) the stored ratio
+    // is ignored, so chops stay clean; turning the knob up gives
+    // an audible slide. (An earlier fix restricted glide to a
+    // true legato retrigger, which made the knob do nothing in
+    // Chop mode because the choke kills the previous voice
+    // first — so Glide never engaged.)
     currentSound = phrazeSound;
     currentNote = midiNoteNumber;
     velocity = newVelocity;
@@ -78,11 +78,8 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
     samplesPlayed = 0;
     sourcePosition = (double) currentSound->trimStartSamples;
 
-    // Glide: a reused voice slews from the pitch it was last
-    // playing, but only when it was actually still sounding
-    // (legato). A fresh voice starts straight at the new pitch.
     const double target = getTargetRatio();
-    if (settings.glideMs.load() > 0.0f && wasPlaying && lastRatio > 0.0)
+    if (settings.glideMs.load() > 0.0f && lastRatio > 0.0)
         currentRatio = lastRatio;
     else
         currentRatio = target;
@@ -96,10 +93,10 @@ void PhrazeVoice::finishVoice()
     currentSound = nullptr;
     noteIsOn = false;
     playheadFraction.store (-1.0f);
-    // Clear the last pitch ratio so a fresh voice does not glide
-    // from the previous note's pitch. (Glide only applies on a
-    // true legato retrigger; see startNote.)
-    lastRatio = 0.0;
+    // lastRatio is deliberately NOT cleared here: Glide is a
+    // portamento, and the next note slides from the pitch this
+    // voice last played at. With Glide at 0 (the default) the
+    // stored ratio is ignored, so there is no smear.
     clearCurrentNote();
     adsr.reset();
 }

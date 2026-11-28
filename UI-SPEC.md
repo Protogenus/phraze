@@ -67,15 +67,13 @@ Right — Utility Icon Buttons (3 square dark buttons):
 
 ### A. VOCAL LIBRARY (Top-Left Panel)
 
-- Panel Header: Folder icon + VOCAL LIBRARY.
-- Left Sub-box — Dropzone:
-  - Folder icon above centered text: Drag & Drop Vocal Files
-  - or
-  - Button below: Browse... (dark bordered button).
-- Right Sub-box — Sample List:
+- Panel Header: small purple diamond + VOCAL LIBRARY (16 pt).
+- No dropzone and no drag-and-drop: import is via the Browse...
+  button only (dark bordered button, at the bottom of the panel).
+- Sample List fills the panel:
   - Rows, each with a music note icon on the left and a .wav
     filename, for files the user has added. The list ships
-    empty — on first open there are no rows, only the dropzone.
+    empty — on first open there are no rows.
   - The mockup shows example filenames in the list. Ignore them
     completely — they are OCR/mockup info, not content, and must
     never be added to the product in any form. Rows show only
@@ -92,7 +90,7 @@ and asked for a waveform display instead. The Scale Lock and Key
 dropdowns are kept — they are functional controls — in a slim
 strip above the waveform.
 
-- Panel Header: WAVEFORM.
+- Panel Header: small purple diamond + WAVEFORM (16 pt).
 - Top Controls Row (2 dropdowns, slim strip):
   - Left: Label Scale Lock above dropdown showing
     Chromatic (▼).
@@ -139,12 +137,12 @@ strip above the waveform.
 
 ### A. VOICE CONTROLS (Bottom-Left Panel)
 
-- Panel Header: VOICE CONTROLS
+- Panel Header: small purple diamond + VOICE CONTROLS (16 pt)
 - Four Rotary Knobs arranged evenly in a row. Each has a label
   above, a dark metallic rotary knob with a glowing purple/violet
   arc ring, and a readout box below:
   - Pitch — readout: 0 st
-  - Glide — readout: 50 ms
+  - Glide — readout: 0 ms
   - Attack — readout: 2 ms
   - Release — readout: 120 ms
 - **Updated version (user decision, 2026-11-28):** the mockup
@@ -157,20 +155,26 @@ strip above the waveform.
   the knobs — three buttons, Chop / Chord / Note, in one radio
   group. The active button glows purple. Tapping one switches
   the mode immediately (it is the "mode" parameter, saved with
-  the preset). The mode used to be a preset property set only at
-  import; now it is always visible and switchable on the
-  faceplate. Chop = short one-shot chops (2 s max, monophonic —
+  the preset) and sets the best defaults for that mode:
+  Attack/Release jump to the mode's defaults (Chop 2/120 ms,
+  Chord 5/300 ms, Note 80/500 ms) and Glide goes to 0, so the
+  knobs move to the right values on their own. The mode used to
+  be a preset property set only at import; now it is always
+  visible and switchable on the faceplate. Chop = short one-shot
+  chops (2 s max, monophonic —
   a new chop cuts off the previous one); Chord = a chord per key
   (4 s max, a new chord cuts off the previous one); Note =
   sustained melodic notes (10 s max, polyphonic).
 
 ### B. MIX (Bottom-Center Panel)
 
-- Panel Header: Small diamond/circle icon + MIX
+- Panel Header: small purple diamond + MIX (16 pt). The diamond
+  is the same on every panel title (VOCAL LIBRARY, WAVEFORM,
+  VOICE CONTROLS, MIX, EFFECTS).
 - Three Vertical Faders (Sliders) side-by-side. Each has a label
   above, a vertical slot with a glowing purple/violet fill bar
-  and horizontal fader thumb, and a dB readout box below:
-  - Dry — fader near bottom, readout: -∞ dB
+  and a slim pill fader thumb, and a dB readout box below:
+  - Dry — fader at the top, readout: 0.0 dB
   - Voice — fader near middle/upper-middle, readout: 0.0 dB
   - Reverb — fader at the top, readout: 0.0 dB
 - The fader thumb sits ON the slot (connected, no gap) — the
@@ -179,22 +183,23 @@ strip above the waveform.
 
 ### C. EFFECTS (Bottom-Right Panel)
 
-- Panel Header: EFFECTS on the left; power toggle button
-  (glowing purple power icon in a dark rounded square) on the
-  top-right.
+- Panel Header: small purple diamond + EFFECTS (16 pt); power
+  toggle button (glowing purple power icon in a dark rounded
+  square) on the top-right.
 - Split into Two Sub-columns by a vertical divider line:
   - Left Sub-column — Reverb:
-    - Sub-label: Reverb, with a small power toggle next to it
-      (same glowing purple power icon style as the master).
-      Turning Reverb off while Delay stays on is supported now;
-      the master power used to be the only way to turn Delay off,
-      which also killed Reverb.
-    - Dropdown select: Hall (▼)
+    - Sub-label: Reverb.
+    - Dropdown select: Hall (▼), with a small power toggle at
+      the right end of the same row (same glowing purple power
+      icon style as the master). Turning Reverb off while Delay
+      stays on is supported now; the master power used to be the
+      only way to turn Delay off, which also killed Reverb.
     - Two smaller rotary knobs below with glowing purple rings
       and readout boxes: Mix — 50 %; Size — 60 %
   - Right Sub-column — Delay:
     - Sub-label: Delay
-    - Dropdown select: 1/4 Dotted (▼)
+    - Dropdown select: 1/4 Dotted (▼), with a small power toggle
+      at the right end of the same row.
     - Two smaller rotary knobs below with glowing purple rings
       and readout boxes: Mix — 25 %; Feedback — 35 %
 
@@ -225,10 +230,10 @@ playable/highlighted piano keyboard, preset bar, header icon
 buttons, and effects power toggle.
 
 Exact text strings to include: PHRAZE, VOCAL INSTRUMENT, Default
-Preset, VOCAL LIBRARY, Drag & Drop Vocal Files, or, Browse...,
+Preset, VOCAL LIBRARY, Browse...,
 WAVEFORM, Scale Lock, Chromatic, Key, C, TRANSPOSE, 0 st, FORMANT,
-0.00, VOICE CONTROLS, Pitch, Glide, 50 ms, Attack, 2 ms, Release,
-120 ms, MIX, Dry, -∞ dB, Voice, 0.0 dB, Reverb, 0.0 dB, EFFECTS,
+0.00, VOICE CONTROLS, Pitch, Glide, 0 ms, Attack, 2 ms, Release,
+120 ms, MIX, Dry, 0.0 dB, Voice, 0.0 dB, Reverb, 0.0 dB, EFFECTS,
 Hall, Mix, 50 %, Size, 60 %, Delay, 1/4 Dotted, 25 %, Feedback,
 Ready, MIDI Learn, Voices: 16.
 

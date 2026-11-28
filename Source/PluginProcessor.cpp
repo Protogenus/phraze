@@ -155,7 +155,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhrazeAudioProcessor::create
     addFloat ("pitch", "Pitch", -12.0f, 12.0f, 0.0f, 1.0f,
               AudioParameterFloatAttributes().withLabel ("st")
                   .withStringFromValueFunction (stText));
-    addFloat ("glide", "Glide Time", 0.0f, 500.0f, 50.0f, 1.0f,
+    addFloat ("glide", "Glide Time", 0.0f, 500.0f, 0.0f, 1.0f,
               AudioParameterFloatAttributes().withLabel ("ms")
                   .withStringFromValueFunction (msText));
     addFloat ("transpose", "Transpose", -12.0f, 12.0f, 0.0f, 1.0f,
@@ -164,7 +164,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhrazeAudioProcessor::create
     addFloat ("formant", "Formant", -1.0f, 1.0f, 0.0f, 0.01f,
               AudioParameterFloatAttributes()
                   .withStringFromValueFunction ([] (float v, int) { return String (v, 2); }));
-    addFloat ("dryLevel", "Mix Dry", -60.0f, 0.0f, -60.0f, 0.1f,
+    addFloat ("dryLevel", "Mix Dry", -60.0f, 0.0f, 0.0f, 0.1f,
               AudioParameterFloatAttributes().withLabel ("dB")
                   .withStringFromValueFunction (dbText)
                   .withValueFromStringFunction (dbFromText));
@@ -251,7 +251,26 @@ void PhrazeAudioProcessor::parameterChanged (const juce::String& parameterID, fl
     else if (parameterID == "transpose") voiceSettings.transposeSt = newValue;
     else if (parameterID == "tune")      voiceSettings.tuneSt = newValue;
     else if (parameterID == "formant")   voiceSettings.formant = newValue;
-    else if (parameterID == "mode")      voiceSettings.mode = (int) newValue;
+    else if (parameterID == "mode")
+    {
+        voiceSettings.mode = (int) newValue;
+        // Best defaults for the new mode, so the user gets the
+        // best experience for that mode immediately: the
+        // Attack/Release knobs jump to the mode's defaults
+        // (Chop 2/120 ms, Chord 5/300 ms, Note 80/500 ms) and
+        // Glide goes to 0. The knobs are attached to the
+        // parameters, so setting the values moves them. This
+        // works from the faceplate buttons, the TrimView mode
+        // selector, and host automation. (Setting a different
+        // parameter from here is safe: those handlers only update
+        // atomics, and "mode" itself is not set again, so there
+        // is no recursion.)
+        float attackMs = 2.0f, releaseMs = 120.0f;
+        Phraze::modeDefaultAttackRelease ((Phraze::Mode) (int) newValue, attackMs, releaseMs);
+        setParameterValue ("attack", attackMs);
+        setParameterValue ("release", releaseMs);
+        setParameterValue ("glide", 0.0f);
+    }
     else if (parameterID == "key")       currentKey.store ((int) newValue);
 }
 
@@ -1139,7 +1158,15 @@ void PhrazeAudioProcessor::PreviewPlayer::render (juce::AudioBuffer<float>& outp
         return;
 
     voice.renderNextBlock (output, 0, numSamples);
-    if (voice.getCurrentlyPlayingNote() < 0)
+    // Do NOT use voice.getCurrentlyPlayingNote() here: it reads
+    // the base class's currentlyPlayingNote, which is private to
+    // SynthesiserVoice and only the Synthesiser (a friend) sets
+    // it. This voice is standalone — no Synthesiser ever sets
+    // it — so it always returns -1, and the old code killed the
+    // preview after the first block (the "Play plays ~0.5 ms"
+    // bug). The voice's own isPlaying() (playheadFraction, set
+    // to -1 by finishVoice) is the correct end signal.
+    if (! voice.isPlaying())
     {
         active = false;
         sound.reset();

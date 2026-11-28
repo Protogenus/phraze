@@ -94,7 +94,7 @@ namespace Phraze
         float releaseMs = 120.0f;
         float gainDb = 0.0f;
         float pan = 0.0f; // -100..+100, 0 = centre
-        float glideMs = 50.0f;
+        float glideMs = 0.0f;
 
         int key = 0; // 0-11, C=0
         ScaleLock::Scale scale = ScaleLock::Scale::Chromatic;
@@ -104,7 +104,7 @@ namespace Phraze
         float formant = 0.0f;      // -1.00..+1.00
 
         // Mix sliders, dB. -60.0f here means -inf (off).
-        float dryDb = -60.0f;
+        float dryDb = 0.0f;
         float voiceDb = 0.0f;
         float reverbDb = 0.0f;
 
@@ -212,7 +212,7 @@ namespace Phraze
             out.releaseMs   = (float) propertyOr (obj, "releaseMs", 120.0);
             out.gainDb      = (float) propertyOr (obj, "gainDb", 0.0);
             out.pan         = (float) propertyOr (obj, "pan", 0.0);
-            out.glideMs     = (float) propertyOr (obj, "glideMs", 50.0);
+            out.glideMs     = (float) propertyOr (obj, "glideMs", 0.0);
             out.pitchSt     = (float) propertyOr (obj, "pitchSt", 0.0);
             out.transposeSt = (float) propertyOr (obj, "transposeSt", 0.0);
             out.formant     = (float) propertyOr (obj, "formant", 0.0);
@@ -236,7 +236,12 @@ namespace Phraze
             {
                 auto* m = mix.getDynamicObject();
                 const juce::var dry = m->getProperty ("dryDb");
-                out.dryDb    = dry.isVoid() ? -60.0f : (float) dry;
+                // An explicit null in the file is a saved -inf
+                // (toVar writes null for dryDb <= -59.9), so it
+                // still loads as -60. A missing dryDb is the new
+                // default, 0.0 dB.
+                out.dryDb    = m->hasProperty ("dryDb")
+                    ? (dry.isVoid() ? -60.0f : (float) dry) : 0.0f;
                 out.voiceDb  = (float) propertyOr (m, "voiceDb", 0.0);
                 out.reverbDb = (float) propertyOr (m, "reverbDb", 0.0);
             }

@@ -29,8 +29,11 @@ void runUtf8StringTests()
     CHECK ((unsigned int) broken[1] == 0x00E2); // 'â' — the bug
 
     // The Dry level parameter's text at its minimum is exactly "-∞ dB".
+    // (Set it to the minimum explicitly: the default is now 0.0 dB.)
     PhrazeAudioProcessor proc;
     auto* dry = proc.apvts.getParameter ("dryLevel");
     CHECK (dry != nullptr);
+    if (dry != nullptr)
+        dry->setValueNotifyingHost (0.0f); // minimum (-60 dB)
     CHECK (dry->getCurrentValueAsText() == juce::String::fromUTF8 ("-∞ dB"));
 }
