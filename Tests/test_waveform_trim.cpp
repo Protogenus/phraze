@@ -211,6 +211,84 @@ void runWaveformTrimTests()
     for (int i = 0; i < 30; ++i)
         processOneBlock (proc, {});
 
+    // 7. Moving the trim START while a note is held does not
+    // move the playhead (Greptile P2 fix): the voice keeps
+    // reading from the start it began at, so the playhead must
+    // be measured from that saved start, not the current trim
+    // start — otherwise it jumps when the start moves.
+    proc.applyPreset (preset); // back to [1.0, 2.0], Chop
+    processOneBlock (proc, noteOn (60));
+    for (int i = 0; i < 42; ++i)
+        processOneBlock (proc, {});
+    CHECK_NEAR (proc.getPlaybackFraction(), 0.375, 0.03);
+    proc.setTrimRegion (1.5, 2.0); // move the start; the voice keeps playing from 1.0
+    for (int i = 0; i < 22; ++i)
+        processOneBlock (proc, {});
+    // Played ~0.75 s from the 1.0 s start: (1.0 + 0.75) / 4 =
+    // 0.4375. With the bug it would read (1.5 + 0.75) / 4 =
+    // 0.5625.
+    CHECK_NEAR (proc.getPlaybackFraction(), 0.4375, 0.03);
+    processOneBlock (proc, noteOff (60));
+    for (int i = 0; i < 30; ++i)
+        processOneBlock (proc, {});
+
+    // 8. Extending the trim while a note is held (during the
+    // shifter's flush phase) does not insert silence (Greptile
+    // P2 fix): the voice fed zeros past the old trim end, and
+    // those zeros were already queued in the shifter when the
+    // trim extended, coming out as a silence hole that cut off
+    // the later audio. The voice now feeds the file's real
+    // continuation past the trim end, so the extension is
+    // seamless.
+    {
+        Phraze::Preset p2;
+        p2.name = "TrimExtendTest";
+        p2.mode = Phraze::Mode::Note; // 10 s cap
+        p2.sample = "samples/test-C3.wav";
+        p2.rootNote = 60;
+        p2.trimStartSec = 0.0;
+        p2.trimEndSec = 0.5;
+        p2.voiceDb = 0.0f;
+        p2.dryDb = -60.0f;
+        p2.reverbDb = -60.0f;
+        p2.delayMix = 0.0f;
+        p2.formant = 0.0f;
+        p2.glideMs = 0.0f;
+        proc.applyPreset (p2);
+        CHECK_NEAR (proc.getTrimEndSec(), 0.5, 1e-9);
+
+        // Play to 0.488 s (42 blocks) — inside the shifter's
+        // flush phase (its input runs ~140 ms ahead of its
+        // output, so the voice is already feeding past the old
+        // trim end). Then extend the trim to 1.5 s.
+        processOneBlock (proc, noteOn (60));
+        for (int i = 0; i < 41; ++i)
+            processOneBlock (proc, {});
+        proc.setTrimRegion (0.0, 1.5);
+        CHECK_NEAR (proc.getTrimEndSec(), 1.5, 1e-9);
+
+        // Render to ~1.6 s. The audio must stay continuous
+        // through the extension (no silence hole) and last to
+        // the new trim end (~129 blocks).
+        int lastAudible = -1;
+        int silentBlocks = 0;
+        for (int b = 42; b < 140; ++b)
+        {
+            const double rms = processOneBlock (proc, {});
+            if (rms > 0.01)
+                lastAudible = b;
+            else if (b < 125)
+                ++silentBlocks; // silence before the new end = a hole
+        }
+        std::printf ("trim extend: last audible block %d (expect ~129), silent blocks before the new end %d (expect 0)\n",
+                     lastAudible, silentBlocks);
+        CHECK (lastAudible >= 120 && lastAudible <= 135);
+        CHECK (silentBlocks <= 1);
+        processOneBlock (proc, noteOff (60));
+        for (int i = 0; i < 30; ++i)
+            processOneBlock (proc, {});
+    }
+
     proc.releaseResources();
     if (props != nullptr)
         props->setValue ("soundbankPath", previousPath);
