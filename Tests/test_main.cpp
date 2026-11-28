@@ -18,6 +18,7 @@ void runFactoryPresetTests();
 void runKeyboardRootMarkerTests();
 void runDetuneDiagTests();
 void runFontDiagTests();
+void runModulationDiagTests();
 
 int main()
 {
@@ -36,6 +37,7 @@ int main()
     runKeyboardRootMarkerTests();
     runDetuneDiagTests();
     runFontDiagTests();
+    runModulationDiagTests();
 
     const int failures = phrazeTestFailures();
     if (failures == 0)

@@ -27,7 +27,15 @@ struct PhrazeVoice::VoicePitchShifter
         // in prepareToPlay, and startNote prepares again.
         if (sampleRate <= 0.0 || sampleRate == preparedRate)
             return;
+        // DIAGNOSTIC ONLY (lfo-investigation): the product default
+        // is presetCheaper. Build with -DPHRAZE_SHIFTER_PRESET_DEFAULT=ON
+        // to A/B the library's default (larger-FFT) preset; see
+        // Tests/test_modulation_diag.cpp. Do not ship it enabled.
+#if defined (PHRAZE_SHIFTER_PRESET_DEFAULT)
+        stretch.presetDefault (2, (float) sampleRate);
+#else
         stretch.presetCheaper (2, (float) sampleRate);
+#endif
         // Formant-preserving pitch shift: keep the spectral
         // envelope (the formants that make a vowel sound like
         // that vowel) in place while the pitch moves.
