@@ -202,7 +202,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhrazeAudioProcessor::create
               AudioParameterFloatAttributes().withLabel ("dB")
                   .withStringFromValueFunction (dbText)
                   .withValueFromStringFunction (dbFromText));
-    addFloat ("reverbLevel", "Mix Reverb", -60.0f, 0.0f, 0.0f, 0.1f,
+    addFloat ("reverbLevel", "Mix Reverb", -60.0f, 0.0f, -12.0f, 0.1f,
               AudioParameterFloatAttributes().withLabel ("dB")
                   .withStringFromValueFunction (dbText)
                   .withValueFromStringFunction (dbFromText));

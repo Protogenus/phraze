@@ -232,7 +232,7 @@ strip above the waveform.
   and a slim pill fader thumb, and a dB readout box below:
   - Dry — fader at the top, readout: 0.0 dB
   - Voice — fader near middle/upper-middle, readout: 0.0 dB
-  - Reverb — fader at the top, readout: 0.0 dB
+  - Reverb — fader near the top, readout: -12.0 dB
 - The fader thumb sits ON the slot (connected, no gap) — the
   mockup render shows the slider tops detached; that is an
   artefact to correct, not copy (SPEC.md §8.8).
@@ -295,7 +295,7 @@ Exact text strings to include: PHRAZE, VOCAL INSTRUMENT, Default
 Preset, VOCAL LIBRARY, Browse...,
 WAVEFORM, Scale Lock, Chromatic, Key, C, TRANSPOSE, 0 st, FORMANT,
 0.00, VOICE CONTROLS, Pitch, Glide, 0 ms, Attack, 2 ms, Release,
-120 ms, MIX, Dry, 0.0 dB, Voice, 0.0 dB, Reverb, 0.0 dB, EFFECTS,
+120 ms, MIX, Dry, 0.0 dB, Voice, 0.0 dB, Reverb, -12.0 dB, EFFECTS,
 Hall, Mix, 50 %, Size, 60 %, Delay, 1/4 Dotted, 25 %, Feedback,
 Ready, MIDI Learn, Voices: 16.
 

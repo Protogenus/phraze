@@ -106,7 +106,7 @@ namespace Phraze
         // Mix sliders, dB. -60.0f here means -inf (off).
         float dryDb = 0.0f;
         float voiceDb = 0.0f;
-        float reverbDb = 0.0f;
+        float reverbDb = -12.0f; // Reverb return sits behind the vocal.
 
         // Reverb. Mix/Size/Damping/Width are 0..1 fractions.
         juce::String reverbType = "Hall";
@@ -254,7 +254,7 @@ namespace Phraze
                 out.dryDb    = m->hasProperty ("dryDb")
                     ? (dry.isVoid() ? -60.0f : (float) dry) : 0.0f;
                 out.voiceDb  = (float) propertyOr (m, "voiceDb", 0.0);
-                out.reverbDb = (float) propertyOr (m, "reverbDb", 0.0);
+                out.reverbDb = (float) propertyOr (m, "reverbDb", -12.0);
             }
 
             if (auto reverb = obj->getProperty ("reverb"); reverb.isObject())

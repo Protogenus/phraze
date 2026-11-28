@@ -37,7 +37,7 @@ static void checkFactoryPresetJson()
       "pitchSt": 0.0,
       "transposeSt": 0.0,
       "formant": 0.0,
-      "mix": {"dryDb": 0.0, "voiceDb": 0.0, "reverbDb": 0.0},
+      "mix": {"dryDb": 0.0, "voiceDb": 0.0, "reverbDb": -12.0},
       "reverb": {"type": "Hall", "mix": 0.5, "size": 0.6, "damping": 0.5, "width": 1.0},
       "delay": {"time": "1/4 Dotted", "mix": 0.25, "feedback": 0.35},
       "effectsOn": true, "reverbOn": true, "delayOn": true,
@@ -53,6 +53,7 @@ static void checkFactoryPresetJson()
     CHECK (p.rootNote == 60);
     CHECK (p.key == 2); // D
     CHECK (p.scale == ScaleLock::Scale::Minor);
+    CHECK_NEAR (p.reverbDb, -12.0, 1e-6); // builder default: reverb behind the vocal
     CHECK_NEAR (p.attackMs, 80.0, 1e-6);
     CHECK_NEAR (p.releaseMs, 500.0, 1e-6);
     CHECK_NEAR (p.trimStartSec, 0.0, 1e-9);
@@ -76,7 +77,7 @@ static void checkFactoryPresetJson()
       "pitchSt": 0.0,
       "transposeSt": 0.0,
       "formant": 0.0,
-      "mix": {"dryDb": 0.0, "voiceDb": 0.0, "reverbDb": 0.0},
+      "mix": {"dryDb": 0.0, "voiceDb": 0.0, "reverbDb": -12.0},
       "reverb": {"type": "Hall", "mix": 0.5, "size": 0.6, "damping": 0.5, "width": 1.0},
       "delay": {"time": "1/4 Dotted", "mix": 0.25, "feedback": 0.35},
       "effectsOn": true, "reverbOn": true, "delayOn": true,
@@ -89,6 +90,7 @@ static void checkFactoryPresetJson()
     CHECK (c.mode == Phraze::Mode::Chop);
     CHECK (c.key == 0);
     CHECK (c.scale == ScaleLock::Scale::Chromatic);
+    CHECK_NEAR (c.reverbDb, -12.0, 1e-6);
     CHECK_NEAR (c.attackMs, 2.0, 1e-6);
     CHECK_NEAR (c.releaseMs, 120.0, 1e-6);
 
@@ -198,6 +200,7 @@ static void checkFactoryPackOnDisk()
         CHECK (p.sample == "samples/" + sampleFile);
         CHECK (p.key >= 0 && p.key < 12);
         CHECK (p.scale == ScaleLock::scaleFromString (scale));
+        CHECK_NEAR (p.reverbDb, -12.0, 1e-6); // every pack preset: reverb behind the vocal
         CHECK (p.trimStartSec == 0.0);
         CHECK (p.trimEndSec == 0.0);
 

@@ -196,7 +196,7 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
 
     setupFader (drySlider, "dryLevel", -60.0f);
     setupFader (voiceSlider, "voiceLevel", 0.0f);
-    setupFader (reverbSlider, "reverbLevel", -6.0f);
+    setupFader (reverbSlider, "reverbLevel", -12.0f); // double-click reset = the new default
 
     reverbTypeBox.addItemList ({ "Hall", "Room", "Plate" }, 1);
     for (const auto& t : PhrazeAudioProcessor::getDelayTimes())

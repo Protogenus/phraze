@@ -208,7 +208,7 @@ def preset_json(title, mode, sample_rel, root, key, scale):
         "pitchSt": 0.0,
         "transposeSt": 0.0,
         "formant": 0.0,
-        "mix": {"dryDb": 0.0, "voiceDb": 0.0, "reverbDb": 0.0},
+        "mix": {"dryDb": 0.0, "voiceDb": 0.0, "reverbDb": -12.0},
         "reverb": {"type": "Hall", "mix": 0.5, "size": 0.6,
                    "damping": 0.5, "width": 1.0},
         "delay": {"time": "1/4 Dotted", "mix": 0.25, "feedback": 0.35},
