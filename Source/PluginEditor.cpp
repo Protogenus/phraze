@@ -110,11 +110,14 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
 
     // ---- Waveform ----------------------------------------------------
     // Root Key and Scale Lock live in a slim strip above the
-    // waveform; the zone map is gone (replaced by the waveform,
-    // user decision 2026-11-28). Same ComboBox/label styling as
-    // the rest of the faceplate.
+    // waveform. The Key dropdown shows just the note name (C, D,
+    // E...) — the old "C0 - B0" text read like a range and hid
+    // what the Key is. Together the two dropdowns read as one
+    // thing, e.g. "G" + "Major" = G Major. The blue keyswitch keys
+    // are a shortcut for the same Key: pressing one sets this
+    // dropdown (via the keyswitch flag + syncKeyParameter).
     for (int i = 0; i < 12; ++i)
-        rootKeyBox.addItem (juce::String (ScaleLock::keyName (i)) + "0 - B0", i + 1);
+        rootKeyBox.addItem (juce::String (ScaleLock::keyName (i)), i + 1);
     scaleBox.addItemList ({ "Chromatic", "Major", "Minor" }, 1);
 
     rootKeyLabel.setFont (juce::Font (juce::FontOptions (13.0f)));
@@ -192,6 +195,47 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     effectsPowerButton.setClickingTogglesState (true);
     addAndMakeVisible (effectsPowerButton);
 
+    // Reverb / Delay power toggles: same power-glyph ToggleButton
+    // style as the master, attached to "reverbOn" / "delayOn".
+    reverbPowerButton.setClickingTogglesState (true);
+    delayPowerButton.setClickingTogglesState (true);
+    addAndMakeVisible (reverbPowerButton);
+    addAndMakeVisible (delayPowerButton);
+
+    // Mode switch: three toggle buttons in one radio group. Tapping
+    // one sets the "mode" parameter (0 = Chop, 1 = Chord, 2 = Note);
+    // the timer keeps the toggle states in sync when the parameter
+    // changes from elsewhere (preset load, host automation).
+    auto setMode = [this] (int modeIndex)
+    {
+        auto* param = processor.apvts.getParameter ("mode");
+        param->setValueNotifyingHost (param->getNormalisableRange().convertTo0to1 ((float) modeIndex));
+    };
+    modeChopButton.setClickingTogglesState (true);
+    modeChordButton.setClickingTogglesState (true);
+    modeNoteButton.setClickingTogglesState (true);
+    modeChopButton.setRadioGroupId (1);
+    modeChordButton.setRadioGroupId (1);
+    modeNoteButton.setRadioGroupId (1);
+    // Segmented-control look: the active button glows purple, the
+    // inactive ones are dark. (TextButton "on" colours.)
+    for (auto* b : { &modeChopButton, &modeChordButton, &modeNoteButton })
+    {
+        b->setColour (juce::TextButton::buttonColourId, PhrazeLookAndFeel::panelBgDark);
+        b->setColour (juce::TextButton::buttonOnColourId, PhrazeLookAndFeel::accentPurple);
+        b->setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+        b->setColour (juce::TextButton::textColourOffId, PhrazeLookAndFeel::textMuted);
+    }
+    modeChopButton.onClick = [setMode] { setMode (0); };
+    modeChordButton.onClick = [setMode] { setMode (1); };
+    modeNoteButton.onClick = [setMode] { setMode (2); };
+    modeLabel.setFont (juce::Font (juce::FontOptions (13.0f)));
+    modeLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textMuted);
+    addAndMakeVisible (modeLabel);
+    addAndMakeVisible (modeChopButton);
+    addAndMakeVisible (modeChordButton);
+    addAndMakeVisible (modeNoteButton);
+
     for (auto* label : { &pitchValueLabel, &glideValueLabel, &attackValueLabel, &releaseValueLabel,
                          &dryValueLabel, &voiceValueLabel, &reverbValueLabel,
                          &reverbMixValueLabel, &reverbSizeValueLabel,
@@ -249,6 +293,8 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     reverbTypeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, "reverbType", reverbTypeBox);
     delayTimeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (apvts, "delayTime", delayTimeBox);
     effectsPowerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "effectsOn", effectsPowerButton);
+    reverbPowerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "reverbOn", reverbPowerButton);
+    delayPowerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "delayOn", delayPowerButton);
 
     refreshPresetMenuButton();
     refreshSampleList();
@@ -465,6 +511,13 @@ void PhrazeAudioProcessorEditor::resized()
     attackValueLabel.setBounds (design (knobXs[2], knobY + knobH + 8, knobW, 24));
     releaseValueLabel.setBounds (design (knobXs[3], knobY + knobH + 8, knobW, 24));
 
+    // Mode switch row, below the knob value readouts.
+    const int modeY = lowerY + 228;
+    modeLabel.setBounds (design (voiceX + 16, modeY, 50, 32));
+    modeChopButton.setBounds (design (voiceX + 76, modeY, 140, 32));
+    modeChordButton.setBounds (design (voiceX + 224, modeY, 140, 32));
+    modeNoteButton.setBounds (design (voiceX + 372, modeY, 140, 32));
+
     // Mix: 3 vertical faders.
     const int faderW = 64, faderH = 160, faderY = lowerY + 64;
     const int faderXs[] = { mixX + 16, mixX + 122, mixX + 228 };
@@ -477,6 +530,10 @@ void PhrazeAudioProcessorEditor::resized()
 
     // Effects.
     effectsPowerButton.setBounds (design (effectsX + effectsW - 52, lowerY + 12, 36, 36));
+    // Small power toggles next to the Reverb / Delay labels, so each
+    // effect can be bypassed on its own.
+    reverbPowerButton.setBounds (design (effectsX + 90, lowerY + 32, 28, 28));
+    delayPowerButton.setBounds (design (effectsX + 375, lowerY + 32, 28, 28));
     reverbTypeBox.setBounds (design (effectsX + 16, lowerY + 58, 200, 32));
     delayTimeBox.setBounds (design (effectsX + 305, lowerY + 58, 200, 32));
     const int fxKnobW = 90, fxKnobH = 90, fxKnobY = lowerY + 118;
@@ -521,6 +578,20 @@ void PhrazeAudioProcessorEditor::timerCallback()
         lastKey = key;
         lastScale = scale;
         keyboard.setKeyAndScale (key, static_cast<ScaleLock::Scale> (scale));
+    }
+
+    // Mode -> mode switch buttons. The buttons set the parameter on
+    // click, but the parameter can also change from a preset load
+    // or host automation, so the toggle states follow it here.
+    // setToggleState with dontSendNotification avoids re-triggering
+    // the onClick handler.
+    const int mode = (int) *processor.apvts.getRawParameterValue ("mode");
+    if (mode != lastMode)
+    {
+        lastMode = mode;
+        modeChopButton.setToggleState (mode == 0, juce::dontSendNotification);
+        modeChordButton.setToggleState (mode == 1, juce::dontSendNotification);
+        modeNoteButton.setToggleState (mode == 2, juce::dontSendNotification);
     }
 
     // Waveform: the active sample (setSample is a no-op when the

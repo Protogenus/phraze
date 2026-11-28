@@ -94,8 +94,10 @@ slim strip above the waveform.
 
 - Panel Header: WAVEFORM.
 - Top Controls Row (2 dropdowns, slim strip):
-  - Left: Label Root Key (Keyswitch) above dropdown showing
-    C0 - B0 (▼).
+  - Left: Label Key above dropdown showing just the note name,
+    e.g. C (▼). (The old "C0 - B0" text read like a range and hid
+    what the Key is; it now shows the note name only, so the two
+    dropdowns read as one thing, e.g. "G" + "Major" = G Major.)
   - Right: Label Scale Lock above dropdown showing
     Chromatic (▼).
 - Waveform Display (below the strip, fills the rest of the
@@ -149,6 +151,16 @@ slim strip above the waveform.
   (120 ms). Same positions, size, style — only labels, values,
   and functions change. Expression and Randomize are removed
   from the product entirely.
+- **Mode switch (user decision, 2026-11-28):** a MODE row below
+  the knobs — three buttons, Chop / Chord / Note, in one radio
+  group. The active button glows purple. Tapping one switches
+  the mode immediately (it is the "mode" parameter, saved with
+  the preset). The mode used to be a preset property set only at
+  import; now it is always visible and switchable on the
+  faceplate. Chop = short one-shot chops (2 s max, monophonic —
+  a new chop cuts off the previous one); Chord = a chord per key
+  (4 s max, a new chord cuts off the previous one); Note =
+  sustained melodic notes (10 s max, polyphonic).
 
 ### B. MIX (Bottom-Center Panel)
 
@@ -170,7 +182,11 @@ slim strip above the waveform.
   top-right.
 - Split into Two Sub-columns by a vertical divider line:
   - Left Sub-column — Reverb:
-    - Sub-label: Reverb
+    - Sub-label: Reverb, with a small power toggle next to it
+      (same glowing purple power icon style as the master).
+      Turning Reverb off while Delay stays on is supported now;
+      the master power used to be the only way to turn Delay off,
+      which also killed Reverb.
     - Dropdown select: Hall (▼)
     - Two smaller rotary knobs below with glowing purple rings
       and readout boxes: Mix — 35 %; Size — 60 %

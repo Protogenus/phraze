@@ -118,7 +118,7 @@ private:
     // Keyswitch & Scale zone map was replaced by the waveform
     // (user decision, 2026-11-28); the dropdowns are kept because
     // they are functional controls.
-    juce::Label rootKeyLabel { {}, "Root Key (Keyswitch)" };
+    juce::Label rootKeyLabel { {}, "Key" };
     juce::ComboBox rootKeyBox;
     juce::Label scaleLabel { {}, "Scale Lock" };
     juce::ComboBox scaleBox;
@@ -137,6 +137,15 @@ private:
     juce::Label glideValueLabel { {}, "50 ms" };
     juce::Label attackValueLabel { {}, "2 ms" };
     juce::Label releaseValueLabel { {}, "120 ms" };
+    // Mode switch (Chop / Chord / Note): a segmented control, always
+    // visible. The mode used to be a preset property set only at
+    // import; now it is switchable on the faceplate. The active
+    // button is highlighted; the mode is stored in the "mode"
+    // parameter (and saved with the preset).
+    juce::Label modeLabel { {}, "MODE" };
+    juce::TextButton modeChopButton { "Chop" };
+    juce::TextButton modeChordButton { "Chord" };
+    juce::TextButton modeNoteButton { "Note" };
 
     // Mix.
     juce::Slider drySlider, voiceSlider, reverbSlider;
@@ -146,6 +155,13 @@ private:
 
     // Effects.
     juce::ToggleButton effectsPowerButton;
+    // Independent bypass for Reverb and Delay, so Reverb can stay
+    // on while Delay is off (the master power used to be the only
+    // way to turn Delay off, which also killed Reverb). Each is a
+    // small power toggle next to its section label, in the same
+    // style as the master power button.
+    juce::ToggleButton reverbPowerButton;
+    juce::ToggleButton delayPowerButton;
     juce::ComboBox reverbTypeBox;
     juce::Slider reverbMixKnob, reverbSizeKnob;
     juce::Label reverbMixValueLabel { {}, "35 %" };
@@ -168,7 +184,8 @@ private:
         delayFeedbackAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rootKeyAttachment,
         scaleAttachment, reverbTypeAttachment, delayTimeAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> effectsPowerAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> effectsPowerAttachment,
+        reverbPowerAttachment, delayPowerAttachment;
 
     // MIDI Learn: the controls that can be learned, and their param IDs.
     std::map<juce::Component*, juce::String> learnableControls;
@@ -182,5 +199,6 @@ private:
     juce::String lastSampleSignature;
     int lastKey = -1;
     int lastScale = -1;
+    int lastMode = -1;
     std::set<int> lastActiveNotes;
 };

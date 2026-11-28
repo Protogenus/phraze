@@ -116,6 +116,8 @@ namespace Phraze
         float delayFeedback = 0.35f;
 
         bool effectsOn = true;
+        bool reverbOn = true;
+        bool delayOn = true;
 
         double trimStartSec = 0.0;
         double trimEndSec = 0.0; // 0 = to the end of the sample
@@ -165,6 +167,8 @@ namespace Phraze
             obj->setProperty ("delay", juce::var (delay));
 
             obj->setProperty ("effectsOn", effectsOn);
+            obj->setProperty ("reverbOn", reverbOn);
+            obj->setProperty ("delayOn", delayOn);
             obj->setProperty ("trimStartSec", trimStartSec);
             obj->setProperty ("trimEndSec", trimEndSec);
             return juce::var (obj);
@@ -208,6 +212,8 @@ namespace Phraze
             out.transposeSt = (float) propertyOr (obj, "transposeSt", 0.0);
             out.formant     = (float) propertyOr (obj, "formant", 0.0);
             out.effectsOn   = (bool) propertyOr (obj, "effectsOn", true);
+            out.reverbOn    = (bool) propertyOr (obj, "reverbOn", true);
+            out.delayOn     = (bool) propertyOr (obj, "delayOn", true);
             out.trimStartSec = (double) propertyOr (obj, "trimStartSec", 0.0);
             out.trimEndSec   = (double) propertyOr (obj, "trimEndSec", 0.0);
 

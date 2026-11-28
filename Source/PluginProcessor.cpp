@@ -205,6 +205,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhrazeAudioProcessor::create
 
     params.push_back (std::make_unique<AudioParameterBool> (
         ParameterID { "effectsOn", 1 }, "Effects Power", true));
+    // Independent bypass for Reverb and Delay. The master power
+    // used to be the only way to turn Delay off, which also killed
+    // Reverb. Now Reverb can stay on while Delay is off (and vice
+    // versa); the effective send is (effectsOn && reverbOn) and
+    // (effectsOn && delayOn).
+    params.push_back (std::make_unique<AudioParameterBool> (
+        ParameterID { "reverbOn", 1 }, "Reverb Power", true));
+    params.push_back (std::make_unique<AudioParameterBool> (
+        ParameterID { "delayOn", 1 }, "Delay Power", true));
 
     addFloat ("gain", "Gain", -60.0f, 6.0f, 0.0f, 0.1f,
               AudioParameterFloatAttributes().withLabel ("dB")
@@ -344,10 +353,12 @@ void PhrazeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     buffer.addFrom (1, 0, dryBuffer, 1, 0, numSamples);
 
     const bool effectsOn = *apvts.getRawParameterValue ("effectsOn") > 0.5f;
+    const bool reverbOn = *apvts.getRawParameterValue ("reverbOn") > 0.5f;
 
     // Reverb send: the voice bus through the reverb, mixed back at
-    // the Mix Reverb slider level.
-    const float reverbTarget = effectsOn ? dbToGain (*apvts.getRawParameterValue ("reverbLevel")) : 0.0f;
+    // the Mix Reverb slider level. Active only when the master
+    // Effects power AND the Reverb power are both on.
+    const float reverbTarget = (effectsOn && reverbOn) ? dbToGain (*apvts.getRawParameterValue ("reverbLevel")) : 0.0f;
     if (reverbTarget > 0.0f || currentReverbGain > 0.001f)
     {
         reverbBuffer.makeCopyOf (voiceBuffer);
@@ -366,8 +377,10 @@ void PhrazeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     }
 
     // Delay send: the voice bus through a tempo-synced feedback
-    // delay, mixed back at the Delay Mix level.
-    if (effectsOn)
+    // delay, mixed back at the Delay Mix level. Active only when
+    // the master Effects power AND the Delay power are both on.
+    const bool delayOn = *apvts.getRawParameterValue ("delayOn") > 0.5f;
+    if (effectsOn && delayOn)
     {
         const double delaySec = getDelaySeconds();
         const int delaySize = delayBuffer.getNumSamples();
@@ -798,6 +811,8 @@ void PhrazeAudioProcessor::applyPreset (const Phraze::Preset& preset)
     setParameterValue ("delayMix", preset.delayMix * 100.0f);
     setParameterValue ("delayFeedback", preset.delayFeedback * 100.0f);
     setParameterValue ("effectsOn", preset.effectsOn ? 1.0f : 0.0f);
+    setParameterValue ("reverbOn", preset.reverbOn ? 1.0f : 0.0f);
+    setParameterValue ("delayOn", preset.delayOn ? 1.0f : 0.0f);
     setParameterValue ("gain", preset.gainDb);
     setParameterValue ("pan", preset.pan);
     setParameterValue ("tune", preset.tune);
@@ -873,6 +888,8 @@ Phraze::Preset PhrazeAudioProcessor::getCurrentPreset() const
     preset.delayMix      = *apvts.getRawParameterValue ("delayMix") / 100.0f;
     preset.delayFeedback = *apvts.getRawParameterValue ("delayFeedback") / 100.0f;
     preset.effectsOn     = *apvts.getRawParameterValue ("effectsOn") > 0.5f;
+    preset.reverbOn      = *apvts.getRawParameterValue ("reverbOn") > 0.5f;
+    preset.delayOn       = *apvts.getRawParameterValue ("delayOn") > 0.5f;
     preset.gainDb        = *apvts.getRawParameterValue ("gain");
     preset.pan           = *apvts.getRawParameterValue ("pan");
     preset.tune          = *apvts.getRawParameterValue ("tune");
