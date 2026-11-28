@@ -81,38 +81,6 @@ int PresetManager::selectPresetByFile (const juce::File& file)
     return -1;
 }
 
-int PresetManager::navigate (int delta)
-{
-    if (entries.empty())
-        return -1;
-
-    if (currentIndex < 0)
-    {
-        currentIndex = 0;
-        return currentIndex;
-    }
-
-    const juce::String pack = entries[(size_t) currentIndex].pack;
-
-    // Indices of presets in the same pack.
-    std::vector<int> inPack;
-    for (int i = 0; i < (int) entries.size(); ++i)
-        if (entries[(size_t) i].pack == pack)
-            inPack.push_back (i);
-
-    if (inPack.empty())
-        return currentIndex;
-
-    int pos = 0;
-    for (int i = 0; i < (int) inPack.size(); ++i)
-        if (inPack[(size_t) i] == currentIndex)
-            pos = i;
-
-    const int next = (pos + delta + (int) inPack.size()) % (int) inPack.size();
-    currentIndex = inPack[(size_t) next];
-    return currentIndex;
-}
-
 juce::File PresetManager::savePreset (const Phraze::Preset& preset, bool overwriteCurrent)
 {
     juce::File file;

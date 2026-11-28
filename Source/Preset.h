@@ -124,10 +124,8 @@ namespace Phraze
         bool reverbOn = true;
         bool delayOn = true;
 
-        // NOTE: Melody (the toggle + the selected pattern) is
-        // session state, NOT per-preset, so it is deliberately
-        // not stored here — switching presets must never reset
-        // it. Old preset files that still contain melodyOn /
+        // NOTE: Melody was removed from PHRAZE (2026-11-28).
+        // Old preset files that still contain melodyOn /
         // melodyPattern load fine; those properties are simply
         // ignored (see fromVar).
 
@@ -227,9 +225,8 @@ namespace Phraze
             out.reverbOn    = (bool) propertyOr (obj, "reverbOn", true);
             out.delayOn     = (bool) propertyOr (obj, "delayOn", true);
             // melodyOn / melodyPattern are deliberately NOT read:
-            // melody is session state, not per-preset, so old
-            // files that still carry them are loaded with the
-            // melody left exactly as it is.
+            // Melody was removed (2026-11-28), so old files that
+            // still carry them load with those fields ignored.
             out.trimStartSec = (double) propertyOr (obj, "trimStartSec", 0.0);
             out.trimEndSec   = (double) propertyOr (obj, "trimEndSec", 0.0);
 

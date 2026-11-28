@@ -29,11 +29,16 @@ Naming rules (documented in Presets/README.md):
 Category rules (single category per file, first match wins):
 - solo short "ahh" vocal files (the 4 non-Looperman files) -> Vocal Ahhs
 - acapella MP3s (looperman-a-*) -> Acapellas
-- filename contains "drill" -> Drill Choir
+- filename contains "drill" -> Drill Choir (renamed to "Sus Choir"
+  by the user, see CATEGORY_RENAME)
 - filename contains gospel/church/sunday-service/angels/soulful -> Gospel Choir
 - filename contains ambient/dreamy/ethereal/cinematic/mystical/pad/
   reversed/washed -> Ambient Choir
 - otherwise -> Choir Loops
+
+User renames (2026-11-28): the cleaned titles are renamed per
+RENAME in this file, and the titles in REMOVED are dropped
+completely — the pack is 53 presets, not 68.
 
 Mode rule: duration <= 2.0 s -> Chop, otherwise Note.
 Root note: explicit note token in the filename (the d3-a5 range ->
@@ -213,9 +218,102 @@ def preset_json(title, mode, sample_rel, root, key, scale):
                    "damping": 0.5, "width": 1.0},
         "delay": {"time": "1/4 Dotted", "mix": 0.25, "feedback": 0.35},
         "effectsOn": True, "reverbOn": True, "delayOn": True,
-        "melodyOn": False, "melodyPattern": "",
         "trimStartSec": 0.0, "trimEndSec": 0.0,
     }
+
+# ---------------- user renames / removals (2026-11-28) ----------------
+# The user renamed the factory presets and removed the ones not
+# listed. Keys are the cleaned titles clean_title() produces;
+# values are the user's new names, used verbatim. The "Drill
+# Choir" category is renamed to "Sus Choir". Any preset whose
+# cleaned title is in REMOVED is dropped completely.
+CATEGORY_RENAME = {"Drill Choir": "Sus Choir"}
+
+RENAME = {
+    # Vocal Ahhs
+    "Acapella Vocal Ahh Female": "Female Ether Ahh",
+    "Trance Female Vox Ahh": "Female Punchy Ahh",
+    "Nelly Style Vocal Ahh 120 BPM C Minor": "Nelly Ahh",
+    # Gospel Choir
+    "Atonement Church Choir": "Choir of Angels I",
+    "Choir Of Angels": "Choir of Angels II",
+    "Choir Of Angels 3": "Choir of Angels III",
+    "Give Me Refuge Childrens Gospel Choir": "Youth Gospel Choir",
+    "Gospel Choir x Kanye Soulful": "Ye Gospel Choir",
+    "Sunday Service Kanye x J Cole Choir": "Ye Cole Choir",
+    "Lights Trap Gospel Choir": "Trap Gospel Choir I",
+    "Washed Out Church Choir": "Bassy Choir",
+    # Choir Loops
+    "Awaken Freya Female Choir": "Female Nord Choir",
+    "Bright Choir": "Bright Morning Choir I",
+    "Bulgarian Choir Loop Don't Explain": "Bulgar Choir",
+    "Can't Let Go Pt 2 Melodic Choir": "Melodic Choir",
+    "Choir In D Minor": "Melodic D Minor Choir",
+    "Choir": "Siren Choir",
+    "Cubeatz Choir By Rasmus Oskar": "Oskar Choir",
+    "Eerie Choir By Rasmus Oskar": "Dark Oskar Choir",
+    "Epic Choir Vocals Idol Brebeats x Lian Wolf": "Glass Idol",
+    "Epic Choir Vocals Phantom Brebeats x Lian Wolf": "Phantom Down",
+    "Evil Choir Loop 02": "Cheap Bassy Choir",
+    "Female Soprano Choir": "Female Soprano Choir",
+    "Foreign Choir Melody 140 BPM": "Foreign Lands",
+    "Fwym 145 BPM Choir Loop Kanye Type Loop": "Ye FWYM Choir",
+    "Kanye Choir": "Trina Choir",
+    "Metro Boomin Choir II Rasmus Oskar": "Metro Oskar Choir",
+    "Poison Pack 5 Choir": "Gregor Choir",
+    "Rasputin1963 M F Ooh Choir": "Glass Ooh",
+    "Rasputin1963 Superfattened Soul Choir": "Superfat Choir",
+    "Ricobeatz Encore Choir 3 Of 3 Loops": "Encore Choir",
+    "Sending Me Melodic Choir": "Bright Morning Choir II",
+    "Soft Retro Male Oohs": "Male Retro Choir",
+    "Stack It Up Choir Melody 150 BPM": "Chill Choir",
+    "The Demon Choir": "Gothic Choir I",
+    "Violation Choir": "Gothic Choir II",
+    "Whacked Pt 2 Choir Melody 160 BPM": "Thick Gothic Choir",
+    # Ambient Choir
+    "Choir Pad": "High Choir Pad",
+    "Cinematic Choir Pad Its A Movie Collection": "Movie Choir",
+    "Hellion Emotional Ambient Choir Vocals": "Emotional Choir",
+    "Mystical Voices": "Mystic Choir Pad",
+    "Reversed Female Choir": "Female Reversed Choir",
+    # Drill Choir (category renamed to Sus Choir)
+    "Dark Drill Choir And Pad Melody": "Dark Melodies Choir",
+    "Drill Choir Vocal Loop Ooh": "Female Dark Melodies Choir",
+    "Epic Drill Trap Choir Maseli": "Female Maseli Choir I",
+    "Epic Drill Trap Choir 2 Maseli": "Female Maseli Choir II",
+    "Extinct Drill Choir": "Gargoyle Choir",
+    "Female Choir Drill": "Reconing Choir",
+    # Acapellas
+    "Feel What I Feel": "Nordic Siren Choir",
+    "Kanye Type Low Male Voice Choir Soul Vocal": "Ye Low Chant",
+    "Lyrical Rap Verse": "Stock Rap",
+    "Pray For The Days Chorus With Indian Chant": "Native Chant",
+    "Simple Chanting Capella Loop": "Eastern Chant",
+}
+
+REMOVED = {
+    # Vocal Ahhs
+    "Ahh Female Elegant Vocal B Major",
+    # Gospel Choir
+    "Choirs And Angels 2",
+    "Heaven x Church Choir",
+    # Choir Loops
+    "Amazing Choir Hook",
+    "Cavernous Male Choir",
+    "Hbsamples Hbs Inferno Choir D3-A5 104 BPM",
+    "Metro Boomin x Gunna Type Loop Choir",
+    "Modal Choral Oohs",
+    "Old School Ooh Choir",
+    "Ys Production Choir Simple Melody",
+    # Ambient Choir
+    "Ambient Pad Choir",
+    "Angel Choir Pad Part 4",
+    "Dreamy Ethereal Choir 1",
+    # Drill Choir
+    "Ying Yang Choir Drill",
+    # Acapellas
+    "Rock The Party",
+}
 
 def safe_filename(title: str) -> str:
     s = re.sub(r'[\\/:*?"<>|]', "", title)
@@ -231,6 +329,7 @@ def main():
     files = sorted(EXTRACT.glob("*.wav")) + sorted(EXTRACT.glob("*.mp3"))
     rows = []
     skipped = []
+    removed = []
     for f in files:
         if f.suffix.lower() == ".wav":
             dur = wav_duration(f)
@@ -240,8 +339,15 @@ def main():
         if dur > MAX_SECONDS:
             skipped.append((f.name, round(dur, 1), "over 60 s import cap"))
             continue
-        cat = categorise(f.name)
+        cat = CATEGORY_RENAME.get(categorise(f.name), categorise(f.name))
         title = clean_title(f.name)
+        if title in REMOVED:
+            removed.append((f.name, title))
+            continue
+        if title not in RENAME:
+            print(f"ERROR: no rename for {title!r} ({f.name}) — update RENAME/REMOVED")
+            return 1
+        title = RENAME[title]
         mode = "Chop" if dur <= 2.0 else "Note"
         root = parse_root_note(f.name)
         key, scale = parse_key_scale(f.name)
@@ -263,12 +369,15 @@ def main():
 
     # Report.
     from collections import Counter
-    print(f"files: {len(rows)} kept, {len(skipped)} skipped")
+    print(f"files: {len(rows)} kept, {len(skipped)} skipped, {len(removed)} removed by user list")
     print("by category:", dict(Counter(r["category"] for r in rows)))
     print("by mode:", dict(Counter(r["mode"] for r in rows)))
     print("skipped:")
     for name, dur, why in skipped:
         print(f"  {name} ({dur}s) — {why}")
+    print("removed:")
+    for name, title in removed:
+        print(f"  {name} — {title}")
     print()
     print(f"{'category':14s} {'title':52s} {'mode':6s} {'dur':>6s} {'root':>4s} {'key/scale'}")
     for r in sorted(rows, key=lambda r: (r["category"], r["title"])):
@@ -338,14 +447,18 @@ file, duration, mode, root note, key/scale).
 `~/workspace/user/files/presets.zip`. Run it with `--dry-run` to
 review the names, categories and modes before writing files.
 
-- Names: the Looperman ID prefix is stripped, hyphens become
-  spaces, typos are fixed (dril->drill, earie->eerie,
-  acappela->acapella, indiant->indian), a trailing "sample" is
-  dropped, BPM/key/range tokens are kept readable. Root-note
-  tokens are kept (the d3-a5 range keeps D3 as the root).
+- Names: the user renamed every preset (see RENAME in
+  tools/build_presets_pack.py) and removed 15 that are not
+  listed there, so the pack is 53 presets. The Looperman ID
+  prefix is stripped, hyphens become spaces, typos are fixed
+  (dril->drill, earie->eerie, acappela->acapella,
+  indiant->indian), a trailing "sample" is dropped, BPM/key/
+  range tokens are kept readable. Root-note tokens are kept
+  (the d3-a5 range keeps D3 as the root).
 - Categories (first match wins): Vocal Ahhs (the four short solo
-  "ahh" vocals), Acapellas (the Looperman acapella MP3s), Drill
-  Choir, Gospel Choir, Ambient Choir, Choir Loops.
+  "ahh" vocals), Acapellas (the Looperman acapella MP3s), Sus
+  Choir (renamed from Drill Choir), Gospel Choir, Ambient
+  Choir, Choir Loops.
 - Mode: duration <= 2.0 s -> Chop, otherwise Note (longer phrases
   sustain; the user can switch mode on the faceplate).
 - Trim: the full file is kept (trimStart 0, trimEnd 0 = to end);

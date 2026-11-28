@@ -13,7 +13,6 @@ void runPluginRenderTests();
 void runPitchShiftTests();
 void runGlideTests();
 void runUtf8StringTests();
-void runMelodyTests();
 void runFactoryPresetTests();
 void runKeyboardRootMarkerTests();
 
@@ -29,7 +28,6 @@ int main()
     runPluginRenderTests();
     runPitchShiftTests();
     runGlideTests();
-    runMelodyTests();
     runFactoryPresetTests();
     runKeyboardRootMarkerTests();
 

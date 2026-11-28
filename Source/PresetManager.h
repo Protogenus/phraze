@@ -42,10 +42,6 @@ public:
     // Returns its index, or -1 when it is not in the list.
     int selectPresetByFile (const juce::File& file);
 
-    // Next/previous preset in the current entry's pack, wrapping
-    // around. Returns the new index, or -1 when there are no presets.
-    int navigate (int delta);
-
     // Save a preset to the top-level presets/ folder. When
     // `overwriteCurrent` is true and a preset is selected, its file
     // is replaced instead. Returns the file written, or an empty

@@ -531,6 +531,52 @@ void runPluginRenderTests()
         emptyBank.deleteRecursively();
     }
 
+    // 14b. Old DAW states still load: a project saved before
+    // Melody was removed carries a "melodyOn" parameter value
+    // and a "melodyPattern" state property. Both must be
+    // ignored, not fail the load.
+    {
+        juce::MemoryBlock state;
+        proc.getStateInformation (state);
+        std::unique_ptr<juce::XmlElement> xml (juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize()));
+        CHECK (xml != nullptr);
+        if (xml != nullptr)
+        {
+            xml->setAttribute ("melodyPattern", "Arpeggios/Arp_01_A.mid");
+            // The APVTS parameter children are PARAM elements
+            // with id/value attributes.
+            bool hasParams = false;
+            for (auto* child : xml->getChildIterator())
+                if (child->hasTagName ("PARAM")) { hasParams = true; break; }
+            CHECK (hasParams);
+            auto* stale = new juce::XmlElement ("PARAM");
+            stale->setAttribute ("id", "melodyOn");
+            stale->setAttribute ("value", 1.0);
+            xml->addChildElement (stale);
+            juce::MemoryBlock doctored;
+            juce::AudioProcessor::copyXmlToBinary (*xml, doctored);
+
+            PhrazeAudioProcessor proc3;
+            const juce::File emptyBank = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                             .getChildFile ("PhrazeTests-EmptyBank2");
+            emptyBank.deleteRecursively();
+            emptyBank.createDirectory();
+            proc3.getSoundbank().setSoundbankPath (emptyBank);
+            proc3.getSoundbank().ensureLayout();
+            proc3.prepareToPlay (44100.0, 512);
+            proc3.setStateInformation (doctored.getData(), (int) doctored.getSize());
+            CHECK (proc3.apvts.getParameter ("melodyOn") == nullptr); // parameter is gone
+            CHECK (proc3.hasSample());
+            juce::AudioBuffer<float> buffer (2, 512);
+            buffer.clear();
+            juce::MidiBuffer midi;
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.9f), 0);
+            proc3.processBlock (buffer, midi);
+            CHECK (rmsOf (buffer) > 0.01);
+            emptyBank.deleteRecursively();
+        }
+    }
+
     // Library: the Vocal Library list is built from the preset
     // menu groups and the sample file list. With a preset saved
     // in the soundbank and a sample imported, both must appear.
