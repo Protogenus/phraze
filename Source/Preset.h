@@ -124,6 +124,12 @@ namespace Phraze
         bool reverbOn = true;
         bool delayOn = true;
 
+        // Melody mode: on/off and the selected pattern's relative
+        // file path (e.g. "Arpeggios/Arp_01_A.mid" or
+        // "User/My Melody.mid"). Empty = no pattern selected.
+        bool melodyOn = false;
+        juce::String melodyPattern;
+
         double trimStartSec = 0.0;
         double trimEndSec = 0.0; // 0 = to the end of the sample
 
@@ -174,6 +180,8 @@ namespace Phraze
             obj->setProperty ("effectsOn", effectsOn);
             obj->setProperty ("reverbOn", reverbOn);
             obj->setProperty ("delayOn", delayOn);
+            obj->setProperty ("melodyOn", melodyOn);
+            obj->setProperty ("melodyPattern", melodyPattern);
             obj->setProperty ("trimStartSec", trimStartSec);
             obj->setProperty ("trimEndSec", trimEndSec);
             return juce::var (obj);
@@ -219,6 +227,8 @@ namespace Phraze
             out.effectsOn   = (bool) propertyOr (obj, "effectsOn", true);
             out.reverbOn    = (bool) propertyOr (obj, "reverbOn", true);
             out.delayOn     = (bool) propertyOr (obj, "delayOn", true);
+            out.melodyOn    = (bool) propertyOr (obj, "melodyOn", false);
+            out.melodyPattern = propertyOr (obj, "melodyPattern", "").toString();
             out.trimStartSec = (double) propertyOr (obj, "trimStartSec", 0.0);
             out.trimEndSec   = (double) propertyOr (obj, "trimEndSec", 0.0);
 

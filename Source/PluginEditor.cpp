@@ -277,6 +277,20 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     voicesLabel.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (voicesLabel);
 
+    // ---- Melody mode (status bar) ------------------------------------
+    // The toggle is bound to the "melodyOn" parameter; the pattern
+    // button opens the picker menu; Edit opens the piano roll.
+    // They live in the status bar so the faceplate layout is
+    // untouched.
+    melodyToggle.setClickingTogglesState (true);
+    addAndMakeVisible (melodyToggle);
+
+    melodyPatternButton.onClick = [this] { showMelodyPatternMenu(); };
+    addAndMakeVisible (melodyPatternButton);
+
+    melodyEditButton.onClick = [this] { showPianoRoll(); };
+    addAndMakeVisible (melodyEditButton);
+
     // ---- APVTS attachments -------------------------------------------
     pitchAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "pitch", pitchKnob);
     glideAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, "glide", glideKnob);
@@ -298,6 +312,7 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     effectsPowerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "effectsOn", effectsPowerButton);
     reverbPowerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "reverbOn", reverbPowerButton);
     delayPowerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "delayOn", delayPowerButton);
+    melodyAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (apvts, "melodyOn", melodyToggle);
 
     refreshPresetMenuButton();
     refreshSampleList();
@@ -632,6 +647,13 @@ void PhrazeAudioProcessorEditor::resized()
     // Keyboard + status bar.
     keyboard.setBounds (design (16, keyboardY, 1504, keyboardH));
     statusLabel.setBounds (design (44, statusY, 600, statusH));
+    // Melody mode (status bar, between the status text and MIDI
+    // Learn): the on/off toggle, the pattern picker button, and
+    // the Edit button that opens the piano roll. 8 px gaps; the
+    // pattern button is wide enough for a pattern name.
+    melodyToggle.setBounds (design (664, statusY + 8, 90, 28));
+    melodyPatternButton.setBounds (design (762, statusY + 8, 300, 28));
+    melodyEditButton.setBounds (design (1070, statusY + 8, 72, 28));
     midiLearnButton.setBounds (design (1150, statusY + 8, 130, 28));
     voicesLabel.setBounds (design (1300, statusY, 200, statusH));
 
@@ -713,6 +735,7 @@ void PhrazeAudioProcessorEditor::timerCallback()
     midiLearnButton.setToggleState (processor.isMidiLearnArmed(), juce::dontSendNotification);
 
     refreshPresetMenuButton();
+    refreshMelodyControls();
 
     // The sample list, only when it changed.
     const auto files = processor.getSoundbank().listSampleFiles();
@@ -828,6 +851,162 @@ void PhrazeAudioProcessorEditor::showPresetMenu()
                         });
 }
 
+//======================================================================
+// Melody mode
+
+void PhrazeAudioProcessorEditor::refreshMelodyControls()
+{
+    const bool on = processor.isMelodyEnabled();
+    if (on != lastMelodyOn)
+    {
+        lastMelodyOn = on;
+        melodyToggle.setToggleState (on, juce::dontSendNotification);
+        // The picker and Edit are only meaningful while Melody
+        // is on.
+        melodyPatternButton.setEnabled (on);
+        melodyEditButton.setEnabled (on);
+    }
+
+    const juce::String file = processor.getMelodyPatternFile();
+    if (file != lastMelodyPattern)
+    {
+        lastMelodyPattern = file;
+        juce::String text = "No pattern";
+        if (file.isNotEmpty())
+        {
+            text = juce::File (file).getFileNameWithoutExtension();
+            // The display name from the manifest (or the User
+            // scan). Only runs when the selection changed.
+            for (const auto& e : processor.getMelodyLibrary().getAllEntries())
+                if (e.file == file) { text = e.name; break; }
+        }
+        melodyPatternButton.setButtonText (text);
+    }
+}
+
+void PhrazeAudioProcessorEditor::showMelodyPatternMenu()
+{
+    juce::PopupMenu menu;
+    const auto entries = processor.getMelodyLibrary().getAllEntries();
+    const juce::String current = processor.getMelodyPatternFile();
+
+    int itemId = 1;
+    std::map<int, juce::String> idToFile;
+    juce::String currentCategory;
+    for (const auto& e : entries)
+    {
+        if (e.category != currentCategory)
+        {
+            currentCategory = e.category;
+            menu.addSectionHeader (currentCategory);
+        }
+        juce::String label = e.name;
+        if (e.key.isNotEmpty() || e.bpm > 0.0)
+        {
+            juce::String meta;
+            if (e.key.isNotEmpty())
+                meta = e.key;
+            if (e.bpm > 0.0)
+            {
+                if (meta.isNotEmpty())
+                    meta += "  ";
+                meta += juce::String (e.bpm, 0) + " BPM";
+            }
+            label += "  (" + meta + ")";
+        }
+        menu.addItem (itemId, label, true, current == e.file);
+        idToFile[itemId++] = e.file;
+    }
+
+    if (entries.empty())
+        menu.addItem (1, "(No melody patterns found)", false);
+
+    menu.addSeparator();
+    const int editItemId = itemId++;
+    menu.addItem (editItemId, "Edit Melody...", true, false);
+
+    // The menu fires asynchronously; the editor may be closed by
+    // then, so the callback holds a SafePointer (created here,
+    // while `this` is alive) instead of a raw `this`.
+    juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&melodyPatternButton),
+                        [safeThis, idToFile, editItemId] (int result)
+                        {
+                            if (safeThis == nullptr || result <= 0)
+                                return;
+                            if (result == editItemId)
+                            {
+                                safeThis->showPianoRoll();
+                                return;
+                            }
+                            auto it = idToFile.find (result);
+                            if (it != idToFile.end())
+                            {
+                                safeThis->processor.setMelodyPattern (it->second);
+                                safeThis->refreshMelodyControls();
+                            }
+                        });
+}
+
+void PhrazeAudioProcessorEditor::showPianoRoll()
+{
+    if (pianoRollDialog != nullptr)
+    {
+        pianoRollDialog->toFront (true);
+        return;
+    }
+
+    // Open with the selected pattern loaded for editing, or an
+    // empty grid when none is selected.
+    std::shared_ptr<const Melody::Pattern> pattern;
+    juce::String name;
+    const juce::String file = processor.getMelodyPatternFile();
+    if (file.isNotEmpty())
+    {
+        pattern = processor.getMelodyLibrary().loadPattern (file);
+        if (pattern != nullptr)
+            name = pattern->name;
+    }
+
+    auto* roll = new PianoRollView (processor, pattern, name,
+        [this] (const juce::String& savedFile)
+        {
+            // Close the dialog on the next message-thread pass, so
+            // the PianoRollView is not deleted from inside its own
+            // button handler. The editor may be closed by then,
+            // so this holds a SafePointer.
+            juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
+            juce::MessageManager::callAsync ([safeThis, savedFile]
+            {
+                if (safeThis == nullptr)
+                    return;
+                safeThis->pianoRollDialog.reset();
+                if (savedFile.isNotEmpty())
+                {
+                    // The saved melody is now in the library
+                    // (getAllEntries scans the User folder from
+                    // disk, so it shows up immediately); select
+                    // it and refresh the picker.
+                    safeThis->processor.setMelodyPattern (savedFile);
+                    safeThis->refreshMelodyControls();
+                    safeThis->processor.setStatusMessage ("Saved melody: " + savedFile);
+                }
+            });
+        });
+
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (roll);
+    options.dialogTitle = "Piano Roll - Edit Melody";
+    options.dialogBackgroundColour = PhrazeLookAndFeel::panelBgDark;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = false;
+    options.resizable = false;
+
+    pianoRollDialog.reset (options.create());
+    pianoRollDialog->setVisible (true);
+    pianoRollDialog->centreWithSize (920, 680);
+}
+
 void PhrazeAudioProcessorEditor::saveCurrentPreset()
 {
     if (! processor.hasSample())
@@ -835,7 +1014,6 @@ void PhrazeAudioProcessorEditor::saveCurrentPreset()
         processor.setStatusMessage ("Import a sample first, then save a preset.");
         return;
     }
-
     auto preset = processor.getCurrentPreset();
     const auto* current = processor.getPresets().getCurrentEntry();
     if (current != nullptr)

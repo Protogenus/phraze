@@ -119,4 +119,12 @@ namespace ScaleLock
         const int octave = (midiNote / 12) - 2;
         return juce::String (keyName (midiNote)) + juce::String (octave);
     }
+
+    // True for the five black keys of the octave (C#, D#, F#,
+    // G#, A#). Used by the piano roll's left-hand strip.
+    inline bool isBlackKey (int midiNote)
+    {
+        const int pc = ((midiNote % 12) + 12) % 12;
+        return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
+    }
 }

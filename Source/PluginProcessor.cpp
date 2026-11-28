@@ -83,7 +83,8 @@ PhrazeAudioProcessor::PhrazeAudioProcessor()
       apvts (*this, nullptr, "Parameters", createParameterLayout()),
       properties (createPropertiesFile()),
       soundbank (properties.get()),
-      presets (soundbank)
+      presets (soundbank),
+      melodyLibrary (soundbank)
 {
     for (int i = 0; i < 16; ++i)
     {
@@ -94,7 +95,7 @@ PhrazeAudioProcessor::PhrazeAudioProcessor()
     // Keep VoiceSettings and the current Key in sync with the
     // parameters (GUI, automation, host).
     for (const auto& id : { "attack", "release", "glide", "pitch", "transpose",
-                            "tune", "formant", "mode", "key" })
+                            "tune", "formant", "mode", "key", "melodyOn" })
         apvts.addParameterListener (id, this);
 
     voiceSettings.attackMs    = apvts.getRawParameterValue ("attack")->load();
@@ -106,6 +107,7 @@ PhrazeAudioProcessor::PhrazeAudioProcessor()
     voiceSettings.formant     = apvts.getRawParameterValue ("formant")->load();
     voiceSettings.mode        = (int) *apvts.getRawParameterValue ("mode");
     currentKey.store ((int) *apvts.getRawParameterValue ("key"));
+    melodyEnabled.store (*apvts.getRawParameterValue ("melodyOn") > 0.5f);
 
     // Restore MIDI Learn bindings (message thread, before the
     // audio thread can run). The bindings are lock-free atomic
@@ -261,6 +263,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhrazeAudioProcessor::create
         ParameterID { "scale", 1 }, "Scale Lock",
         StringArray { "Chromatic", "Major", "Minor" }, 0));
 
+    // Melody mode: when on, a key press plays a whole melody
+    // pattern (see the Melody section in the header). Default
+    // off, so existing behaviour is unchanged.
+    params.push_back (std::make_unique<AudioParameterBool> (
+        ParameterID { "melodyOn", 1 }, "Melody", false));
+
     return { params.begin(), params.end() };
 }
 
@@ -286,6 +294,7 @@ void PhrazeAudioProcessor::parameterChanged (const juce::String& parameterID, fl
         voiceSettings.mode = (int) newValue;
     }
     else if (parameterID == "key")       currentKey.store ((int) newValue);
+    else if (parameterID == "melodyOn")  melodyEnabled.store (newValue > 0.5f);
 }
 
 // Called ONLY by the editor's Mode buttons. Sets the mode and
@@ -375,13 +384,16 @@ void PhrazeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     if (numSamples <= 0)
         return;
 
-    // Tempo for the tempo-synced delay.
+    // Tempo for the tempo-synced delay and the melody sequencer.
     if (auto* playHead = getPlayHead())
     {
         if (auto pos = playHead->getPosition())
         {
             if (auto bpmValue = pos->getBpm())
+            {
                 bpm.store (*bpmValue);
+                hostBpmValid.store (true);
+            }
         }
     }
 
@@ -389,6 +401,10 @@ void PhrazeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // message thread) are applied on the audio thread, before
     // any rendering.
     preview.processCommands();
+
+    // Melody commands (pattern select, piano-roll preview
+    // trigger, stop) are applied the same way.
+    processMelodyCommands();
 
     // Split the MIDI: vocal-zone notes (12-95) go to the synths
     // (with chord tones in Chord mode), scale-locked. GUI-keyboard
@@ -400,6 +416,11 @@ void PhrazeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     }
     juce::MidiBuffer synthMidi;
     handleMidi (midiMessages, synthMidi);
+
+    // Melody sequencer: advance the pattern one block and add
+    // its note on/off events to the synth MIDI (scale-locked,
+    // through the same voice synths as a direct key press).
+    processMelody (numSamples, synthMidi);
 
     voiceBuffer.setSize (2, numSamples, false, false, true);
     dryBuffer.setSize (2, numSamples, false, false, true);
@@ -628,13 +649,7 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
             // it. Clear the active-note display state too, so the
             // GUI keyboard does not keep showing the choked notes
             // as held.
-            for (int channel = 1; channel <= 16; ++channel)
-            {
-                voiceSynth.allNotesOff (channel, false);
-                drySynth.allNotesOff (channel, false);
-            }
-            clearNoteCounts();
-            activeChords.clear();
+            chokeAllVoices();
         }
     }
 
@@ -663,6 +678,18 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
                 if (! ScaleLock::isNoteInScale (note, currentKey.load(), getCurrentScale()))
                     continue;
 
+                // Melody mode: a key press plays the whole
+                // pattern, transposed so its root lands on the
+                // pressed key, instead of a single note. Only
+                // when a pattern is loaded — with Melody on but
+                // no pattern selected, the key plays a single
+                // note exactly as before.
+                if (melodyEnabled.load() && melodyPattern != nullptr)
+                {
+                    startMelodyPattern (note);
+                    continue;
+                }
+
                 incrementNoteCount (note);
 
                 synthMidi.addEvent (message, samplePosition);
@@ -686,6 +713,14 @@ void PhrazeAudioProcessor::handleMidi (const juce::MidiBuffer& midi, juce::MidiB
             const int note = message.getNoteNumber();
             if (note >= 12 && note <= 95)
             {
+                // The melody trigger key's note-off is swallowed
+                // while its pattern is playing. The pattern plays
+                // to its end regardless of the key release, and
+                // the note-off would otherwise cut the pattern's
+                // first note short (it is the trigger pitch).
+                if (melodySequencer.isActive() && note == melodyTriggerNote)
+                    continue;
+
                 decrementNoteCount (note);
 
                 synthMidi.addEvent (message, samplePosition);
@@ -799,6 +834,172 @@ void PhrazeAudioProcessor::clearNoteCounts()
 {
     for (auto& count : activeNoteCounts)
         count.store (0);
+}
+
+//======================================================================
+// Melody mode
+
+void PhrazeAudioProcessor::chokeAllVoices()
+{
+    for (int channel = 1; channel <= 16; ++channel)
+    {
+        voiceSynth.allNotesOff (channel, false);
+        drySynth.allNotesOff (channel, false);
+    }
+    clearNoteCounts();
+    activeChords.clear();
+    // Stop the melody sequencer too: its remaining note-offs are
+    // discarded with the event list, and the voices are already
+    // silenced above, so no note-off needs to be sent for them.
+    melodySequencer.stop();
+    melodyNoteOn.fill (false);
+    melodyTriggerNote = -1;
+}
+
+void PhrazeAudioProcessor::startMelodyPattern (int triggerNote)
+{
+    if (melodyPattern == nullptr || ! melodyPattern->isValid())
+        return;
+    chokeAllVoices();
+    melodyTriggerNote = triggerNote;
+    melodySequencer.start (melodyPattern, triggerNote);
+}
+
+void PhrazeAudioProcessor::enqueueMelodyCommand (const MelodyCommand& cmd)
+{
+    int start1 = 0, start2 = 0, blockSize1 = 0, blockSize2 = 0;
+    melodyFifo.prepareToWrite (1, start1, blockSize1, start2, blockSize2);
+    if (blockSize1 > 0)
+    {
+        melodyCommands[start1] = cmd;
+        melodyFifo.finishedWrite (1);
+    }
+    // (If the queue is full the command is dropped; the audio
+    // thread drains it every block, so this should not happen.)
+}
+
+void PhrazeAudioProcessor::processMelodyCommands()
+{
+    int start1 = 0, start2 = 0, blockSize1 = 0, blockSize2 = 0;
+    melodyFifo.prepareToRead (melodyFifo.getNumReady(), start1, blockSize1, start2, blockSize2);
+    auto apply = [this] (const MelodyCommand& cmd)
+    {
+        if (cmd.stop)
+        {
+            chokeAllVoices();
+            return;
+        }
+        if (cmd.setPattern)
+        {
+            // A new pattern stops the one that is playing (its
+            // voices are silenced by the choke in start, or here
+            // when there is no trigger).
+            melodySequencer.stop();
+            melodyNoteOn.fill (false);
+            melodyTriggerNote = -1;
+            melodyPattern = cmd.pattern;
+        }
+        if (cmd.triggerNote >= 0)
+            startMelodyPattern (cmd.triggerNote);
+    };
+    for (int i = 0; i < blockSize1; ++i) apply (melodyCommands[start1 + i]);
+    for (int i = 0; i < blockSize2; ++i) apply (melodyCommands[start2 + i]);
+    melodyFifo.finishedRead (blockSize1 + blockSize2);
+}
+
+void PhrazeAudioProcessor::processMelody (int numSamples, juce::MidiBuffer& synthMidi)
+{
+    if (! melodySequencer.isActive())
+        return;
+
+    // The host tempo wins when the host provides one; otherwise
+    // the pattern plays at its own BPM.
+    const double effectiveBpm = hostBpmValid.load()
+        ? bpm.load()
+        : (melodyPattern != nullptr ? melodyPattern->bpm : 120.0);
+
+    const auto events = melodySequencer.processBlock (numSamples, currentSampleRate, effectiveBpm);
+    for (const auto& e : events)
+    {
+        if (e.isOn)
+        {
+            if (e.note < 12 || e.note > 95)
+                continue;
+            // Scale lock, same as MIDI: out-of-scale pattern
+            // notes are skipped. (The sequencer already dropped
+            // notes outside the vocal zone.)
+            if (! ScaleLock::isNoteInScale (e.note, currentKey.load(), getCurrentScale()))
+                continue;
+            melodyNoteOn[(size_t) e.note] = true;
+            incrementNoteCount (e.note);
+            synthMidi.addEvent (juce::MidiMessage::noteOn (1, e.note, e.velocity),
+                                e.sampleOffset);
+        }
+        else
+        {
+            // Only send the note-off when the note-on was sent:
+            // a note skipped by the scale lock (or by a scale
+            // change mid-pattern) must never leave a stuck voice,
+            // and a note-off for a never-started note is a no-op
+            // the synths do not need.
+            if (! melodyNoteOn[(size_t) e.note])
+                continue;
+            melodyNoteOn[(size_t) e.note] = false;
+            decrementNoteCount (e.note);
+            synthMidi.addEvent (juce::MidiMessage::noteOff (1, e.note),
+                                e.sampleOffset);
+        }
+    }
+
+    if (! melodySequencer.isActive())
+        melodyTriggerNote = -1;
+}
+
+juce::String PhrazeAudioProcessor::getMelodyPatternFile() const
+{
+    const juce::ScopedLock lock (stateLock);
+    return melodyPatternFile;
+}
+
+void PhrazeAudioProcessor::setMelodyPattern (const juce::String& file)
+{
+    std::shared_ptr<const Melody::Pattern> pattern;
+    if (file.isNotEmpty())
+        pattern = melodyLibrary.loadPattern (file);
+
+    {
+        const juce::ScopedLock lock (stateLock);
+        melodyPatternFile = pattern != nullptr ? file : juce::String();
+    }
+
+    MelodyCommand cmd;
+    cmd.setPattern = true;
+    cmd.pattern = pattern; // null clears the pattern
+    enqueueMelodyCommand (cmd);
+}
+
+void PhrazeAudioProcessor::triggerMelodyPreview (std::shared_ptr<const Melody::Pattern> pattern)
+{
+    if (pattern == nullptr || ! pattern->isValid())
+    {
+        stopMelody();
+        return;
+    }
+    // Play the pattern at its root note, so it sounds exactly
+    // as written (no transposition). This does NOT change the
+    // selected pattern or the Melody on/off state.
+    MelodyCommand cmd;
+    cmd.setPattern = true;
+    cmd.pattern = pattern;
+    cmd.triggerNote = pattern->rootNote;
+    enqueueMelodyCommand (cmd);
+}
+
+void PhrazeAudioProcessor::stopMelody()
+{
+    MelodyCommand cmd;
+    cmd.stop = true;
+    enqueueMelodyCommand (cmd);
 }
 
 void PhrazeAudioProcessor::handleController (const juce::MidiMessage& message)
@@ -997,6 +1198,10 @@ void PhrazeAudioProcessor::applyPreset (const Phraze::Preset& preset)
     setParameterValue ("tune", preset.tune);
     setChoiceParameter ("key", preset.key);
     setChoiceParameter ("scale", (int) preset.scale);
+    // Melody mode: the on/off state is a parameter; the pattern
+    // is loaded from the library (built-in or user).
+    setParameterValue ("melodyOn", preset.melodyOn ? 1.0f : 0.0f);
+    setMelodyPattern (preset.melodyPattern);
 
     voiceSettings.rootNote.store (preset.rootNote);
 
@@ -1082,6 +1287,8 @@ Phraze::Preset PhrazeAudioProcessor::getCurrentPreset() const
     preset.mode          = static_cast<Phraze::Mode> ((int) *apvts.getRawParameterValue ("mode"));
     preset.key           = (int) *apvts.getRawParameterValue ("key");
     preset.scale         = getCurrentScale();
+    preset.melodyOn      = *apvts.getRawParameterValue ("melodyOn") > 0.5f;
+    preset.melodyPattern = getMelodyPatternFile();
     preset.rootNote      = voiceSettings.rootNote.load();
     return preset;
 }
@@ -1192,7 +1399,7 @@ void PhrazeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     std::shared_ptr<const juce::AudioBuffer<float>> sample;
     double sampleRate = 44100.0;
     double trimStartSec = 0.0, trimEndSec = 0.0;
-    juce::String presetFile, presetName;
+    juce::String presetFile, presetName, melodyPattern;
     {
         const juce::ScopedLock lock (stateLock);
         sample = activeSample;
@@ -1201,12 +1408,18 @@ void PhrazeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         trimEndSec = activeTrimEndSec;
         presetFile = currentPresetFilePath;
         presetName = currentPreset.name;
+        melodyPattern = melodyPatternFile;
     }
 
     auto state = apvts.copyState();
     if (presetFile.isNotEmpty())
         state.setProperty ("presetFile", presetFile, nullptr);
     state.setProperty ("presetName", presetName, nullptr);
+    // The melody pattern is not an APVTS parameter (a Choice
+    // with 260+ items would be wrong for automation), so it is
+    // stored as a plain state property, like presetFile.
+    if (melodyPattern.isNotEmpty())
+        state.setProperty ("melodyPattern", melodyPattern, nullptr);
 
     if (sample != nullptr && sample->getNumSamples() > 0)
     {
@@ -1277,6 +1490,12 @@ void PhrazeAudioProcessor::setStateInformation (const void* data, int sizeInByte
         loadPresetAtIndex (index);
 
     apvts.replaceState (state);
+
+    // The melody pattern (a plain state property, not an APVTS
+    // parameter). The preset load above may already have set one;
+    // the stored one wins, so a tweaked selection survives a
+    // save/reopen.
+    setMelodyPattern (state.getProperty ("melodyPattern", "").toString());
 
     // The embedded sample, when present and valid, overrides
     // whatever the preset loaded from the soundbank — this is

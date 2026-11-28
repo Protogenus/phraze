@@ -34,7 +34,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build
-          key: windows-build-${{ hashFiles('CMakeLists.txt', 'Source/**', 'Tests/**', '.github/workflows/windows.yml') }}-juce-9.0.5
+          key: windows-build-${{ hashFiles('CMakeLists.txt', 'Source/**', 'Tests/**', 'Melodies/**', '.github/workflows/windows.yml') }}-juce-9.0.5
           restore-keys: |
             windows-build-
 

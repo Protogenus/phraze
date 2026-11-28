@@ -10,6 +10,7 @@ void runTrimMathTests();
 void runPresetJsonTests();
 void runPluginRenderTests();
 void runUtf8StringTests();
+void runMelodyTests();
 
 int main()
 {
@@ -20,6 +21,7 @@ int main()
     runTrimMathTests();
     runPresetJsonTests();
     runPluginRenderTests();
+    runMelodyTests();
 
     const int failures = phrazeTestFailures();
     if (failures == 0)

@@ -60,6 +60,15 @@ juce_generate_juce_header (PHRAZE)
 # plugin as binary data so it does not depend on the fonts being
 # installed on the user's machine. Loaded at runtime via
 # juce::Typeface::createSystemTypefaceFor (PhrazeLookAndFeel).
+#
+# The built-in melody patterns (Melodies/*.mid + the manifest)
+# are embedded the same way, so the pattern library travels with
+# the plugin and works on any machine. The .mid files are MIDI
+# only — no audio. The GLOB is evaluated at configure time, so
+# adding a pattern file needs a reconfigure (a clean CI build
+# does that anyway).
+file (GLOB_RECURSE MELODY_FILES CONFIGURE_DEPENDS
+    Melodies/*.mid Melodies/manifest.json)
 juce_add_binary_data (PhrazeBinaryData
     HEADER_NAME "PhrazeBinaryData.h"
     NAMESPACE PhrazeBinaryData
@@ -70,6 +79,7 @@ juce_add_binary_data (PhrazeBinaryData
         Assets/Fonts/Inter-Regular.ttf
         Assets/Fonts/Inter-Medium.ttf
         Assets/Fonts/Inter-Bold.ttf
+        ${MELODY_FILES}
 )
 
 target_sources (PHRAZE PRIVATE
@@ -85,6 +95,9 @@ target_sources (PHRAZE PRIVATE
     Source/TrimView.cpp
     Source/FormantFilter.cpp
     Source/PhrazeVoice.cpp
+    Source/MelodyPattern.cpp
+    Source/MelodyLibrary.cpp
+    Source/PianoRollView.cpp
 )
 
 target_compile_definitions (PHRAZE PRIVATE
@@ -126,6 +139,7 @@ add_executable (PhrazeTests
     Tests/test_trim_math.cpp
     Tests/test_preset_json.cpp
     Tests/test_plugin_render.cpp
+    Tests/test_melody.cpp
     Tests/test_harness.h
 )
 

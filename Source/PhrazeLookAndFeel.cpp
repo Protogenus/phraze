@@ -312,10 +312,17 @@ void PhrazeLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b
                                               bool shouldDrawButtonAsDown)
 {
     const auto bounds = button.getLocalBounds().toFloat();
+    // A toggled-on TextButton glows purple so its state is
+    // visible: the Mode buttons (Chop/Chord/Note), the Melody
+    // toggle, and MIDI Learn when armed. (This used to ignore
+    // the toggle state entirely, so the Mode buttons never
+    // showed which mode was active.)
+    const bool on = button.getToggleState();
     g.setColour (shouldDrawButtonAsDown ? selectedRow
-                                        : (shouldDrawButtonAsHighlighted ? juce::Colour (0xff1e1a30) : panelBg));
+                                        : (on ? accentPurple
+                                              : (shouldDrawButtonAsHighlighted ? juce::Colour (0xff1e1a30) : panelBg)));
     g.fillRoundedRectangle (bounds, 5.0f);
-    g.setColour (shouldDrawButtonAsHighlighted || shouldDrawButtonAsDown ? accentPurple : panelBorder);
+    g.setColour (on || shouldDrawButtonAsHighlighted || shouldDrawButtonAsDown ? accentPurple : panelBorder);
     g.drawRoundedRectangle (bounds.reduced (0.5f), 5.0f, 1.0f);
 }
 
@@ -323,7 +330,7 @@ void PhrazeLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& but
                                         bool /*shouldDrawButtonAsHighlighted*/,
                                         bool /*shouldDrawButtonAsDown*/)
 {
-    g.setColour (textLight);
+    g.setColour (button.getToggleState() ? juce::Colours::white : textLight);
     g.setFont (bodyFontBold (15));
     g.drawText (button.getButtonText(), button.getLocalBounds(),
                 juce::Justification::centred, true);

@@ -6,6 +6,7 @@
 #include "PhrazeKeyboard.h"
 #include "WaveformDisplay.h"
 #include "TrimView.h"
+#include "PianoRollView.h"
 
 // PHRAZE — Vocal Instrument. The editor.
 //
@@ -61,6 +62,9 @@ private:
     void removeSampleFile (const juce::File& file);
     void showPresetMenu();
     void showSettingsMenu();
+    void showMelodyPatternMenu();
+    void showPianoRoll();
+    void refreshMelodyControls();
     void checkSoundbankState();
     void locateSoundbank();
     void importExpansionPack();
@@ -179,6 +183,20 @@ private:
     juce::TextButton midiLearnButton { "MIDI Learn" };
     juce::Label voicesLabel { {}, "Voices: 16" };
 
+    // Melody mode (status bar): the on/off toggle, the pattern
+    // picker button (shows the selected pattern's name), and the
+    // Edit button that opens the piano roll. The toggle is a
+    // TextButton (not a ToggleButton): the LookAndFeel draws
+    // every ToggleButton as a bare power glyph, which would leave
+    // it unlabeled here. As a TextButton it shows "Melody" and
+    // glows when on, like the MIDI Learn button.
+    juce::TextButton melodyToggle { "Melody" };
+    juce::TextButton melodyPatternButton { "No pattern" };
+    juce::TextButton melodyEditButton { "Edit" };
+    std::unique_ptr<juce::DialogWindow> pianoRollDialog;
+    juce::String lastMelodyPattern;
+    bool lastMelodyOn = false;
+
     // APVTS attachments.
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> pitchAttachment, glideAttachment,
         attackAttachment, releaseAttachment, formantAttachment, dryAttachment, voiceAttachment,
@@ -187,7 +205,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rootKeyAttachment,
         scaleAttachment, reverbTypeAttachment, delayTimeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> effectsPowerAttachment,
-        reverbPowerAttachment, delayPowerAttachment;
+        reverbPowerAttachment, delayPowerAttachment, melodyAttachment;
 
     // MIDI Learn: the controls that can be learned, and their param IDs.
     std::map<juce::Component*, juce::String> learnableControls;

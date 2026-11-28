@@ -56,5 +56,9 @@ inside any category, so no pack prefixes were needed.
 ## User melodies
 
 User-created melodies (from the piano-roll editor) do **not** go in this
-folder. They live in the user's soundbank / user melodies folder, separate
-from these built-in patterns, so updating the built-ins never touches them.
+folder. They are saved as `.mid` files in the soundbank's
+`Melodies/User/` folder (created on demand when the first melody is
+saved), separate from these built-in patterns, so updating the built-ins
+never touches them. They appear under the **"User"** category in the
+pattern picker, after the built-in categories, and play exactly like a
+built-in pattern.
