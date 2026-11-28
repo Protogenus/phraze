@@ -38,16 +38,21 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
 {
     setLookAndFeel (&lookAndFeel);
     // Open at the design size, but never larger than the screen:
-    // clamp to 92% of the primary display's usable area (excludes
+    // clamp to 75% of the primary display's usable area (excludes
     // the taskbar) so the whole window, including its resize corner,
-    // is reachable on small monitors.
+    // is reachable on small monitors. 75% (not 92%) because the
+    // 1536x1024 design size already nearly fills a 1080p screen, so
+    // a 92% clamp only shaves ~3% and is imperceptible; 75% opens
+    // at about 1215x810 on 1080p, which fits with room to spare.
+    // The window stays resizable (fixed 3:2 aspect) for larger
+    // screens.
     int initW = W, initH = H;
     if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
     {
         const auto area = display->userArea;
         const double scale = juce::jmin (1.0, juce::jmin (
-            (area.getWidth() * 0.92) / (double) W,
-            (area.getHeight() * 0.92) / (double) H));
+            (area.getWidth() * 0.75) / (double) W,
+            (area.getHeight() * 0.75) / (double) H));
         initW = (int) (W * scale);
         initH = (int) (H * scale);
     }
