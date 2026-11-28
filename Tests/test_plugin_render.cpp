@@ -138,8 +138,18 @@ void runPluginRenderTests()
     // (set by the keyswitch test above), an out-of-scale MIDI
     // note (C#, MIDI 61) makes no sound, while an in-scale note
     // (D, MIDI 62) sounds. In Chromatic mode the out-of-scale
-    // note sounds again (Chromatic filters nothing).
-    proc.setChoiceParameter ("scale", 1); // Major
+    // note sounds again (Chromatic filters nothing). The scale
+    // is set through the public APVTS parameter (setChoiceParameter
+    // is private to the processor).
+    auto setScale = [&proc] (int index)
+    {
+        auto* param = proc.apvts.getParameter ("scale");
+        CHECK (param != nullptr);
+        if (param != nullptr)
+            param->setValueNotifyingHost (
+                param->getNormalisableRange().convertTo0to1 ((float) index));
+    };
+    setScale (1); // Major
     CHECK (proc.getCurrentScale() == ScaleLock::Scale::Major);
     CHECK (proc.getCurrentKey() == 0); // C
     CHECK_NEAR (processOneBlock (proc, noteOn (61)), 0.0, 1e-9); // C# — out of C Major
@@ -148,7 +158,7 @@ void runPluginRenderTests()
     processOneBlock (proc, noteOff (62));
     for (int i = 0; i < 30; ++i)
         processOneBlock (proc, {});
-    proc.setChoiceParameter ("scale", 0); // Chromatic
+    setScale (0); // Chromatic
     CHECK (processOneBlock (proc, noteOn (61)) > 0.01); // C# sounds in Chromatic
     processOneBlock (proc, noteOff (61));
     for (int i = 0; i < 30; ++i)
