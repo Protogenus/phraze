@@ -708,6 +708,15 @@ void PhrazeAudioProcessorEditor::timerCallback()
         keyboard.setKeyAndScale (key, static_cast<ScaleLock::Scale> (scale));
     }
 
+    // Root note -> keyboard root marker. The marker follows the
+    // loaded sample or preset, so it moves when either changes.
+    const int root = processor.getRootNote();
+    if (root != lastRootNote)
+    {
+        lastRootNote = root;
+        keyboard.setRootNote (root);
+    }
+
     // The Key has no audible effect in Chromatic mode, so grey
     // the Key dropdown out there; enable it for Major/Minor.
     // The timer polls the scale parameter, so this also follows

@@ -38,6 +38,17 @@ public:
     // Key (0-11) and Scale Lock, for the scale greying.
     void setKeyAndScale (int key, ScaleLock::Scale scale);
 
+    // The sample's root note: the key that plays the sample at its
+    // natural pitch (no shift). The keyboard draws a small diamond
+    // on that key so the baseline is visible at a glance; it moves
+    // whenever a different sample or preset is loaded.
+    void setRootNote (int midiNote);
+    int getRootNote() const { return rootNote; }
+
+    // Bounds of the key (white or black) for a MIDI note, or an
+    // empty rectangle when the note is outside the keyboard.
+    juce::Rectangle<float> keyBoundsForNote (int midiNote) const;
+
     void paint (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseDrag (const juce::MouseEvent& e) override;
@@ -68,5 +79,6 @@ private:
     std::set<int> activeNotes;
     int currentKey = 0;
     ScaleLock::Scale currentScale = ScaleLock::Scale::Chromatic;
+    int rootNote = 60; // C3 — the default sample root
     int heldNote = -1;
 };

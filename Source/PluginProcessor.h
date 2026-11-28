@@ -127,6 +127,9 @@ public:
 
     bool hasSample() const { return activeSample != nullptr; }
     int getCurrentKey() const { return currentKey.load(); }
+    // The loaded sample's root note (C3 = 60 by default): the key
+    // that plays the sample at its natural pitch.
+    int getRootNote() const { return voiceSettings.rootNote.load(); }
     ScaleLock::Scale getCurrentScale() const;
 
     // The active sample buffer (for the editor's waveform displays).
