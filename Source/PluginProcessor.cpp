@@ -172,7 +172,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhrazeAudioProcessor::create
               AudioParameterFloatAttributes().withLabel ("dB")
                   .withStringFromValueFunction (dbText)
                   .withValueFromStringFunction (dbFromText));
-    addFloat ("reverbLevel", "Mix Reverb", -60.0f, 0.0f, -6.0f, 0.1f,
+    addFloat ("reverbLevel", "Mix Reverb", -60.0f, 0.0f, 0.0f, 0.1f,
               AudioParameterFloatAttributes().withLabel ("dB")
                   .withStringFromValueFunction (dbText)
                   .withValueFromStringFunction (dbFromText));
@@ -180,7 +180,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhrazeAudioProcessor::create
     params.push_back (std::make_unique<AudioParameterChoice> (
         ParameterID { "reverbType", 1 }, "Reverb Type", reverbTypeNames(), 0));
 
-    addFloat ("reverbMix", "Reverb Mix", 0.0f, 100.0f, 35.0f, 0.5f,
+    addFloat ("reverbMix", "Reverb Mix", 0.0f, 100.0f, 50.0f, 0.5f,
               AudioParameterFloatAttributes().withLabel ("%")
                   .withStringFromValueFunction (pctText));
     addFloat ("reverbSize", "Reverb Size", 0.0f, 100.0f, 60.0f, 0.5f,

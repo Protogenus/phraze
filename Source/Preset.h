@@ -63,13 +63,18 @@ namespace Phraze
     }
 
     // Default Decay/Sustain for a mode (SPEC.md §5.2, §6).
+    // Chop: the dry vocal is heard for longer now (decay 0.5 s to a
+    // 0.3 sustain) instead of being gated to ~150 ms. Voxana's chop
+    // samples are 0.9-1.8 s and its envelope sustains the phrase;
+    // PHRAZE's old Chop (decay 0.15 s, sustain 0.0) truncated the
+    // dry vocal to a blip and leaned on the FX tail for length.
     inline void modeDefaultDecaySustain (Mode mode, float& decaySec, float& sustain)
     {
         switch (mode)
         {
             case Mode::Chord: decaySec = 0.2f; sustain = 0.4f; break;
             case Mode::Note:  decaySec = 0.2f; sustain = 0.8f; break;
-            default:          decaySec = 0.15f; sustain = 0.0f; break;
+            default:          decaySec = 0.5f; sustain = 0.3f; break;
         }
     }
 
@@ -101,11 +106,11 @@ namespace Phraze
         // Mix sliders, dB. -60.0f here means -inf (off).
         float dryDb = -60.0f;
         float voiceDb = 0.0f;
-        float reverbDb = -6.0f;
+        float reverbDb = 0.0f;
 
         // Reverb. Mix/Size/Damping/Width are 0..1 fractions.
         juce::String reverbType = "Hall";
-        float reverbMix = 0.35f;
+        float reverbMix = 0.50f;
         float reverbSize = 0.60f;
         float reverbDamping = 0.50f;
         float reverbWidth = 1.0f;
@@ -233,14 +238,14 @@ namespace Phraze
                 const juce::var dry = m->getProperty ("dryDb");
                 out.dryDb    = dry.isVoid() ? -60.0f : (float) dry;
                 out.voiceDb  = (float) propertyOr (m, "voiceDb", 0.0);
-                out.reverbDb = (float) propertyOr (m, "reverbDb", -6.0);
+                out.reverbDb = (float) propertyOr (m, "reverbDb", 0.0);
             }
 
             if (auto reverb = obj->getProperty ("reverb"); reverb.isObject())
             {
                 auto* r = reverb.getDynamicObject();
                 out.reverbType    = propertyOr (r, "type", "Hall").toString();
-                out.reverbMix     = (float) propertyOr (r, "mix", 0.35);
+                out.reverbMix     = (float) propertyOr (r, "mix", 0.50);
                 out.reverbSize    = (float) propertyOr (r, "size", 0.60);
                 out.reverbDamping = (float) propertyOr (r, "damping", 0.50);
                 out.reverbWidth   = (float) propertyOr (r, "width", 1.0);

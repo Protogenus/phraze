@@ -62,6 +62,15 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
         return;
     }
 
+    // Whether this voice was already sounding before this note.
+    // Glide only applies on a true legato retrigger (the previous
+    // note still held); a fresh or choked voice starts straight at
+    // the new pitch. Otherwise every chop after the first swoops
+    // from the previous note's pitch for ~50 ms (the Glide default),
+    // which smears the chops and makes them sound less punchy —
+    // Voxana has no glide knob and almost certainly glides at 0.
+    const bool wasPlaying = noteIsOn;
+
     currentSound = phrazeSound;
     currentNote = midiNoteNumber;
     velocity = newVelocity;
@@ -70,9 +79,10 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
     sourcePosition = (double) currentSound->trimStartSamples;
 
     // Glide: a reused voice slews from the pitch it was last
-    // playing; a fresh voice starts straight at the new pitch.
+    // playing, but only when it was actually still sounding
+    // (legato). A fresh voice starts straight at the new pitch.
     const double target = getTargetRatio();
-    if (settings.glideMs.load() > 0.0f && lastRatio > 0.0)
+    if (settings.glideMs.load() > 0.0f && wasPlaying && lastRatio > 0.0)
         currentRatio = lastRatio;
     else
         currentRatio = target;
@@ -86,6 +96,10 @@ void PhrazeVoice::finishVoice()
     currentSound = nullptr;
     noteIsOn = false;
     playheadFraction.store (-1.0f);
+    // Clear the last pitch ratio so a fresh voice does not glide
+    // from the previous note's pitch. (Glide only applies on a
+    // true legato retrigger; see startNote.)
+    lastRatio = 0.0;
     clearCurrentNote();
     adsr.reset();
 }

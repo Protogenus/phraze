@@ -42,6 +42,22 @@ private:
     // A bound in the 1536x1024 design grid, scaled to the window.
     juce::Rectangle<int> design (int x, int y, int w, int h) const;
 
+    // The UI scale (window size / design size). Fonts are set in
+    // design pixels and scaled by this, so text stays proportional
+    // to the panels. Without it, shrinking the window scaled the
+    // boxes down but left the fonts at full size, cramming the
+    // text into shrunken boxes. The aspect ratio is fixed at 3:2,
+    // so the x and y scales are equal. Fonts are clamped to a 9 px
+    // minimum so they never get unreadably tiny.
+    float uiScale() const;
+    juce::Font scaledFont (int designSize) const;
+    juce::Font scaledHeaderFont (int designSize) const;
+    juce::Font scaledTitleFont (int designSize) const;
+    // Re-applies all label fonts at the current window scale.
+    // Called from resized(), which runs on construction and on
+    // every window resize.
+    void updateFonts();
+
     void startImport (const juce::File& file);
     void showTrimView (const SampleImporter::LoadResult& result, const juce::File& file);
     void refreshPresetMenuButton();
@@ -151,7 +167,7 @@ private:
     juce::Slider drySlider, voiceSlider, reverbSlider;
     juce::Label dryValueLabel { {}, juce::String::fromUTF8 ("-∞ dB") };
     juce::Label voiceValueLabel { {}, "0.0 dB" };
-    juce::Label reverbValueLabel { {}, "-6.0 dB" };
+    juce::Label reverbValueLabel { {}, "0.0 dB" };
 
     // Effects.
     juce::ToggleButton effectsPowerButton;
@@ -164,7 +180,7 @@ private:
     juce::ToggleButton delayPowerButton;
     juce::ComboBox reverbTypeBox;
     juce::Slider reverbMixKnob, reverbSizeKnob;
-    juce::Label reverbMixValueLabel { {}, "35 %" };
+    juce::Label reverbMixValueLabel { {}, "50 %" };
     juce::Label reverbSizeValueLabel { {}, "60 %" };
     juce::ComboBox delayTimeBox;
     juce::Slider delayMixKnob, delayFeedbackKnob;

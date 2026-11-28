@@ -170,7 +170,7 @@ slim strip above the waveform.
   and horizontal fader thumb, and a dB readout box below:
   - Dry — fader near bottom, readout: -∞ dB
   - Voice — fader near middle/upper-middle, readout: 0.0 dB
-  - Reverb — fader slightly below middle, readout: -6.0 dB
+  - Reverb — fader at the top, readout: 0.0 dB
 - The fader thumb sits ON the slot (connected, no gap) — the
   mockup render shows the slider tops detached; that is an
   artefact to correct, not copy (SPEC.md §8.8).
@@ -189,7 +189,7 @@ slim strip above the waveform.
       which also killed Reverb.
     - Dropdown select: Hall (▼)
     - Two smaller rotary knobs below with glowing purple rings
-      and readout boxes: Mix — 35 %; Size — 60 %
+      and readout boxes: Mix — 50 %; Size — 60 %
   - Right Sub-column — Delay:
     - Sub-label: Delay
     - Dropdown select: 1/4 Dotted (▼)
@@ -228,7 +228,7 @@ KEYSWITCH & SCALE, Root Key (Keyswitch), C0 - B0, Scale Lock,
 Chromatic, Keyswitch, Vocal Slices, Scale Locked, C0, C1, C2, C3,
 TRANSPOSE, 0 st, FORMANT, 0.00, VOICE CONTROLS, Pitch, Glide,
 50 ms, Attack, 2 ms, Release, 120 ms, MIX, Dry, -∞ dB, Voice,
-0.0 dB, Reverb, -6.0 dB, EFFECTS, Hall, Mix, 35 %, Size, 60 %,
+0.0 dB, Reverb, 0.0 dB, EFFECTS, Hall, Mix, 50 %, Size, 60 %,
 Delay, 1/4 Dotted, 25 %, Feedback, Ready, MIDI Learn,
 Voices: 16.
 

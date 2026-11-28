@@ -64,7 +64,7 @@ void runScaleLockTests()
 
     float d = 0, s = 0;
     Phraze::modeDefaultDecaySustain (Phraze::Mode::Chop, d, s);
-    CHECK_NEAR (d, 0.15, 1e-6);  CHECK_NEAR (s, 0.0, 1e-6);
+    CHECK_NEAR (d, 0.5, 1e-6);   CHECK_NEAR (s, 0.3, 1e-6);
     Phraze::modeDefaultDecaySustain (Phraze::Mode::Chord, d, s);
     CHECK_NEAR (d, 0.2, 1e-6);   CHECK_NEAR (s, 0.4, 1e-6);
     Phraze::modeDefaultDecaySustain (Phraze::Mode::Note, d, s);

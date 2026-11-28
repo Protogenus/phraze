@@ -120,9 +120,7 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
         rootKeyBox.addItem (juce::String (ScaleLock::keyName (i)), i + 1);
     scaleBox.addItemList ({ "Chromatic", "Major", "Minor" }, 1);
 
-    rootKeyLabel.setFont (juce::Font (juce::FontOptions (13.0f)));
     rootKeyLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textMuted);
-    scaleLabel.setFont (juce::Font (juce::FontOptions (13.0f)));
     scaleLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textMuted);
     addAndMakeVisible (rootKeyLabel);
     addAndMakeVisible (rootKeyBox);
@@ -140,14 +138,12 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     };
     transposeUpButton.onClick = [stepTranspose] { stepTranspose (1); };
     transposeDownButton.onClick = [stepTranspose] { stepTranspose (-1); };
-    transposeValueLabel.setFont (juce::Font (juce::FontOptions (16.0f, juce::Font::bold)));
     transposeValueLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textLight);
     transposeValueLabel.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (transposeValueLabel);
     addAndMakeVisible (transposeUpButton);
     addAndMakeVisible (transposeDownButton);
     addAndMakeVisible (formantKnob);
-    formantValueLabel.setFont (juce::Font (juce::FontOptions (14.0f)));
     formantValueLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textLight);
     formantValueLabel.setJustificationType (juce::Justification::centred);
     addAndMakeVisible (formantValueLabel);
@@ -229,7 +225,6 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     modeChopButton.onClick = [setMode] { setMode (0); };
     modeChordButton.onClick = [setMode] { setMode (1); };
     modeNoteButton.onClick = [setMode] { setMode (2); };
-    modeLabel.setFont (juce::Font (juce::FontOptions (13.0f)));
     modeLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textMuted);
     addAndMakeVisible (modeLabel);
     addAndMakeVisible (modeChopButton);
@@ -245,7 +240,6 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
         // ("-∞ dB"); the Linux default font (Noto Sans) does not.
         // On systems without DejaVu Sans this falls back to the
         // default font, which also contains it (e.g. Segoe UI).
-        label->setFont (juce::Font ("DejaVu Sans", 14.0f, juce::Font::plain));
         label->setColour (juce::Label::textColourId, PhrazeLookAndFeel::textLight);
         label->setJustificationType (juce::Justification::centred);
         addAndMakeVisible (label);
@@ -255,7 +249,6 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     keyboard.setMidiCallback ([this] (const juce::MidiMessage& m) { processor.injectMidi (m); });
     addAndMakeVisible (keyboard);
 
-    statusLabel.setFont (juce::Font (juce::FontOptions (14.0f)));
     statusLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textLight);
     addAndMakeVisible (statusLabel);
 
@@ -269,7 +262,6 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     };
     addAndMakeVisible (midiLearnButton);
 
-    voicesLabel.setFont (juce::Font (juce::FontOptions (14.0f)));
     voicesLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textMuted);
     voicesLabel.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (voicesLabel);
@@ -316,6 +308,45 @@ juce::Rectangle<int> PhrazeAudioProcessorEditor::design (int x, int y, int w, in
     return { (int) (x * sx), (int) (y * sy), (int) (w * sx), (int) (h * sy) };
 }
 
+float PhrazeAudioProcessorEditor::uiScale() const
+{
+    return juce::jmin ((float) getWidth() / (float) W, (float) getHeight() / (float) H);
+}
+
+juce::Font PhrazeAudioProcessorEditor::scaledFont (int designSize) const
+{
+    return juce::Font (juce::FontOptions (juce::jmax (9.0f, (float) designSize * uiScale())));
+}
+
+juce::Font PhrazeAudioProcessorEditor::scaledHeaderFont (int designSize) const
+{
+    return PhrazeLookAndFeel::headerFont ((int) juce::jmax (9.0f, (float) designSize * uiScale()));
+}
+
+juce::Font PhrazeAudioProcessorEditor::scaledTitleFont (int designSize) const
+{
+    return PhrazeLookAndFeel::titleFont ((int) juce::jmax (9.0f, (float) designSize * uiScale()));
+}
+
+void PhrazeAudioProcessorEditor::updateFonts()
+{
+    // Every label font, in design pixels, scaled to the window.
+    // The value readout labels use DejaVu Sans 14; the rest use
+    // the default sans at their design size.
+    rootKeyLabel.setFont (scaledFont (13));
+    scaleLabel.setFont (scaledFont (13));
+    transposeValueLabel.setFont (juce::Font (juce::FontOptions (juce::jmax (9.0f, 16.0f * uiScale()), juce::Font::bold)));
+    formantValueLabel.setFont (scaledFont (14));
+    modeLabel.setFont (scaledFont (13));
+    for (auto* label : { &pitchValueLabel, &glideValueLabel, &attackValueLabel, &releaseValueLabel,
+                         &dryValueLabel, &voiceValueLabel, &reverbValueLabel,
+                         &reverbMixValueLabel, &reverbSizeValueLabel,
+                         &delayMixValueLabel, &delayFeedbackValueLabel })
+        label->setFont (juce::Font ("DejaVu Sans", juce::jmax (9.0f, 14.0f * uiScale()), juce::Font::plain));
+    statusLabel.setFont (scaledFont (14));
+    voicesLabel.setFont (scaledFont (14));
+}
+
 //======================================================================
 // Painting — the static faceplate chrome (panels, headers, logo).
 
@@ -344,7 +375,7 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
         if (header.isNotEmpty())
         {
             g.setColour (PhrazeLookAndFeel::textMuted);
-            g.setFont (PhrazeLookAndFeel::headerFont (13));
+            g.setFont (scaledHeaderFont (13));
             g.drawText (header, panel.getX() + 16, panel.getY() + 10, panel.getWidth() - 32, 18,
                         juce::Justification::centredLeft, true);
         }
@@ -369,11 +400,11 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
         }
 
         g.setColour (juce::Colours::white);
-        g.setFont (PhrazeLookAndFeel::titleFont (30));
+        g.setFont (scaledTitleFont (30));
         g.drawText ("PHRAZE", 92 * (float) getWidth() / (float) W, 10 * (float) getHeight() / (float) H,
                     300, 30, juce::Justification::centredLeft, true);
         g.setColour (PhrazeLookAndFeel::textMuted);
-        g.setFont (PhrazeLookAndFeel::headerFont (11));
+        g.setFont (scaledHeaderFont (11));
         g.drawText ("VOCAL INSTRUMENT", 92 * (float) getWidth() / (float) W, 40 * (float) getHeight() / (float) H,
                     300, 16, juce::Justification::centredLeft, true);
     }
@@ -388,14 +419,14 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
 
     // Transpose / Formant headers (inside the shared panel).
     g.setColour (PhrazeLookAndFeel::textMuted);
-    g.setFont (PhrazeLookAndFeel::headerFont (13));
+    g.setFont (scaledHeaderFont (13));
     g.drawText ("TRANSPOSE", design (transposeX + 16, upperY + 10, 200, 18),
                 juce::Justification::centredLeft, true);
     g.drawText ("FORMANT", design (transposeX + 16, upperY + 108, 200, 18),
                 juce::Justification::centredLeft, true);
 
     // Voice Controls knob labels.
-    g.setFont (PhrazeLookAndFeel::headerFont (13));
+    g.setFont (scaledHeaderFont (13));
     auto knobLabel = [&] (const juce::Slider& knob, const juce::String& text)
     {
         const auto kb = knob.getBounds();
@@ -450,7 +481,7 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
         g.setColour (PhrazeLookAndFeel::accentPurple);
         g.fillPath (diamond);
         g.setColour (PhrazeLookAndFeel::textMuted);
-        g.setFont (PhrazeLookAndFeel::headerFont (13));
+        g.setFont (scaledHeaderFont (13));
         g.drawText ("MIX", mixPanel.getX() + 30, mixPanel.getY() + 10, 60, 18,
                     juce::Justification::centredLeft, true);
     }
@@ -472,6 +503,11 @@ void PhrazeAudioProcessorEditor::paint (juce::Graphics& g)
 
 void PhrazeAudioProcessorEditor::resized()
 {
+    // Fonts scale with the window (see uiScale), so text stays
+    // proportional to the panels instead of cramming into shrunken
+    // boxes at small window sizes.
+    updateFonts();
+
     // Header.
     presetPrevButton.setBounds (design (620, 16, 40, 40));
     presetNextButton.setBounds (design (668, 16, 40, 40));
