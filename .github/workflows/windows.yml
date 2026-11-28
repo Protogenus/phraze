@@ -26,6 +26,18 @@ jobs:
       - name: Fetch JUCE 9.0.5
         run: git clone --depth 1 --branch 9.0.5 https://github.com/juce-framework/JUCE.git third_party/JUCE
 
+      # Cache the CMake build directory (JUCE + plugin objects) so
+      # incremental runs only recompile changed files. The key
+      # changes when the sources change; the restore-key falls back
+      # to the nearest cache so JUCE objects are still reused.
+      - name: Cache build outputs
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: windows-build-${{ hashFiles('CMakeLists.txt', 'Source/**', 'Tests/**', '.github/workflows/windows.yml') }}-juce-9.0.5
+          restore-keys: |
+            windows-build-
+
       - name: Configure
         run: cmake -S . -B build
 

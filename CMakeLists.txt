@@ -93,9 +93,12 @@ target_link_libraries (PHRAZE PRIVATE
 
 # ------------------------------------------------------------------
 # Tests — real tests, not fake passing tests. See Tests/README.md.
-# The test binary links the engine sources (not the plugin target)
-# so the DSP and logic can be tested without a host.
-# ------------------------------------------------------------------
+# The test binary links the plugin's shared-code static library
+# (the PHRAZE target from juce_add_plugin) instead of recompiling
+# the engine sources. That halves the CI build: the plugin sources
+# used to be compiled once for PHRAZE_All and again for PhrazeTests
+# (~330 s each on the Windows runner). Now they are compiled once
+# into PHRAZE and linked by both.
 enable_testing ()
 
 add_executable (PhrazeTests
@@ -106,18 +109,6 @@ add_executable (PhrazeTests
     Tests/test_preset_json.cpp
     Tests/test_plugin_render.cpp
     Tests/test_harness.h
-    Source/ScaleLock.cpp
-    Source/PresetManager.cpp
-    Source/SoundbankManager.cpp
-    Source/SampleImporter.cpp
-    Source/FormantFilter.cpp
-    Source/PhrazeVoice.cpp
-    Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp
-    Source/PhrazeLookAndFeel.cpp
-    Source/PhrazeKeyboard.cpp
-    Source/ZoneMap.cpp
-    Source/TrimView.cpp
 )
 
 # The test sources include <JuceHeader.h>, which JUCE generates
@@ -134,6 +125,7 @@ target_compile_definitions (PhrazeTests PRIVATE
 )
 
 target_link_libraries (PhrazeTests PRIVATE
+    PHRAZE
     juce::juce_audio_utils
     juce::juce_audio_processors
     juce::juce_audio_formats
