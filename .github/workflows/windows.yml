@@ -1,15 +1,6 @@
-# PHRAZE — Windows VST3 build (MSVC)
-#
-# Builds the Windows VST3 (and Standalone) with Microsoft's compiler
-# on a Windows runner. No cross-compiling, no MinGW: JUCE is built
-# with the real Windows SDK, which is the configuration JUCE supports.
-#
-# JUCE 9.0.5 is fetched fresh from the 9.0.5 tag on every run, so the
-# repo does not vendor JUCE (third_party/ is gitignored).
-#
-# The built .vst3 bundle is uploaded as an artifact
-# (PHRAZE-Windows-VST3). Download it from the Actions run and drop
-# the PHRAZE.vst3 folder into your VST3 folder for FL Studio.
+# PHRAZE - Windows VST3 build (MSVC)
+# Builds the Windows VST3 and Standalone targets.
+# JUCE is fetched from the official 9.0.5 release tag.
 
 name: Windows VST3
 
@@ -18,9 +9,16 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   build-windows:
+    name: Build and Test (Windows)
     runs-on: windows-latest
+    timeout-minutes: 30
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,19 +27,21 @@ jobs:
         run: git clone --depth 1 --branch 9.0.5 https://github.com/juce-framework/JUCE.git third_party/JUCE
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build
 
-      - name: Build VST3 + Standalone
-        run: cmake --build build --target PHRAZE_All --config Release
+      - name: Build VST3 and Standalone
+        run: cmake --build build --target PHRAZE_All --config Release --parallel
 
-      - name: Upload VST3
+      - name: Build Tests
+        run: cmake --build build --target PhrazeTests --config Release --parallel
+
+      - name: Run Tests
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+
+      - name: Upload VST3 Artifact
         uses: actions/upload-artifact@v4
         with:
           name: PHRAZE-Windows-VST3
           path: build/PHRAZE_artefacts/Release/VST3/PHRAZE.vst3
-
-      - name: Build tests
-        run: cmake --build build --target PhrazeTests --config Release
-
-      - name: Run tests
-        run: ctest --test-dir build -C Release --output-on-failure
+          if-no-files-found: error
+          retention-days: 14
