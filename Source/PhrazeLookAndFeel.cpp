@@ -1,4 +1,65 @@
 #include "PhrazeLookAndFeel.h"
+#include "PhrazeBinaryData.h"
+
+// Embedded fonts, loaded lazily from the binary data and cached.
+// Each returns a null TypefacePtr if the resource is missing, in
+// which case the font helpers fall back to the default sans.
+namespace
+{
+    juce::Typeface::Ptr loadTypeface (const char* resourceName)
+    {
+        int size = 0;
+        if (auto* data = PhrazeBinaryData::getNamedResource (resourceName, size))
+            if (auto tf = juce::Typeface::createSystemTypefaceFor (data, (size_t) size))
+                return tf;
+        return {};
+    }
+
+    juce::Typeface::Ptr audiowideTypeface()
+    {
+        static juce::Typeface::Ptr tf = loadTypeface ("Audiowide-Regular.ttf");
+        return tf;
+    }
+    juce::Typeface::Ptr orbitronRegularTypeface()
+    {
+        static juce::Typeface::Ptr tf = loadTypeface ("Orbitron-Regular.ttf");
+        return tf;
+    }
+    juce::Typeface::Ptr orbitronBoldTypeface()
+    {
+        static juce::Typeface::Ptr tf = loadTypeface ("Orbitron-Bold.ttf");
+        return tf;
+    }
+    juce::Typeface::Ptr interRegularTypeface()
+    {
+        static juce::Typeface::Ptr tf = loadTypeface ("Inter-Regular.ttf");
+        return tf;
+    }
+    juce::Typeface::Ptr interMediumTypeface()
+    {
+        static juce::Typeface::Ptr tf = loadTypeface ("Inter-Medium.ttf");
+        return tf;
+    }
+    juce::Typeface::Ptr interBoldTypeface()
+    {
+        static juce::Typeface::Ptr tf = loadTypeface ("Inter-Bold.ttf");
+        return tf;
+    }
+
+    // Build a Font from a (possibly null) typeface. Falls back to
+    // the default sans when the embedded font is missing.
+    juce::Font fontFromTypeface (juce::Typeface::Ptr tf, int size, float kerning = 0.0f)
+    {
+        juce::Font f;
+        if (tf != nullptr)
+            f = juce::Font (juce::FontOptions ((float) size).withTypeface (tf));
+        else
+            f = juce::Font (juce::FontOptions ((float) size));
+        if (kerning != 0.0f)
+            f = f.withExtraKerningFactor (kerning);
+        return f;
+    }
+}
 
 const juce::Colour PhrazeLookAndFeel::panelBg      (0xff14121f);
 const juce::Colour PhrazeLookAndFeel::panelBgDark  (0xff0d0c14);
@@ -34,16 +95,42 @@ PhrazeLookAndFeel::PhrazeLookAndFeel()
     setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
 }
 
+juce::Font PhrazeLookAndFeel::displayFont (int size)
+{
+    // Audiowide — the display font for value readouts.
+    return fontFromTypeface (audiowideTypeface(), size);
+}
+
 juce::Font PhrazeLookAndFeel::headerFont (int size)
 {
-    return juce::Font (juce::FontOptions ((float) size, juce::Font::bold))
-        .withExtraKerningFactor (0.18f);
+    // Orbitron Bold — panel titles and the PHRAZE header.
+    // Orbitron is a wide geometric face, so it keeps a little
+    // letterspacing but less than the old default-sans headers.
+    return fontFromTypeface (orbitronBoldTypeface(), size, 0.12f);
 }
 
 juce::Font PhrazeLookAndFeel::titleFont (int size)
 {
-    return juce::Font (juce::FontOptions ((float) size, juce::Font::bold))
-        .withExtraKerningFactor (0.28f);
+    // Orbitron Bold — the big PHRAZE logo text.
+    return fontFromTypeface (orbitronBoldTypeface(), size, 0.20f);
+}
+
+juce::Font PhrazeLookAndFeel::bodyFont (int size)
+{
+    // Inter Regular — body text.
+    return fontFromTypeface (interRegularTypeface(), size);
+}
+
+juce::Font PhrazeLookAndFeel::bodyFontMedium (int size)
+{
+    // Inter Medium — slightly heavier body text.
+    return fontFromTypeface (interMediumTypeface(), size);
+}
+
+juce::Font PhrazeLookAndFeel::bodyFontBold (int size)
+{
+    // Inter Bold — bold body text.
+    return fontFromTypeface (interBoldTypeface(), size);
 }
 
 void PhrazeLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
@@ -152,6 +239,11 @@ void PhrazeLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w
     juce::ignoreUnused (minSliderPos, maxSliderPos);
 }
 
+juce::Font PhrazeLookAndFeel::getComboBoxFont (juce::ComboBox& /*box*/)
+{
+    return bodyFont (15);
+}
+
 void PhrazeLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bool isButtonDown,
                                       int /*buttonX*/, int /*buttonY*/, int /*buttonW*/, int /*buttonH*/,
                                       juce::ComboBox& box)
@@ -199,7 +291,7 @@ void PhrazeLookAndFeel::drawPopupMenuItem (juce::Graphics& g, const juce::Rectan
 
     g.setColour (textColour != nullptr ? *textColour
                                        : (isActive ? textLight : textMuted));
-    g.setFont (juce::Font (juce::FontOptions (14.0f)));
+    g.setFont (bodyFont (14));
     const int tickW = isTicked ? 18 : 4;
     g.drawText (text, area.withX (area.getX() + tickW).withWidth (area.getWidth() - tickW),
                 juce::Justification::centredLeft, true);
@@ -232,7 +324,7 @@ void PhrazeLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& but
                                         bool /*shouldDrawButtonAsDown*/)
 {
     g.setColour (textLight);
-    g.setFont (juce::Font (juce::FontOptions (15.0f, juce::Font::bold)));
+    g.setFont (bodyFontBold (15));
     g.drawText (button.getButtonText(), button.getLocalBounds(),
                 juce::Justification::centred, true);
 }

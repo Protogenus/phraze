@@ -71,7 +71,7 @@ void WaveformDisplay::paint (juce::Graphics& g)
     if (sample == nullptr || peakColumns == 0)
     {
         g.setColour (PhrazeLookAndFeel::textMuted);
-        g.setFont (PhrazeLookAndFeel::headerFont (14));
+        g.setFont (PhrazeLookAndFeel::bodyFont (14));
         g.drawText (juce::String::fromUTF8 ("No vocal loaded — import a file"),
                     bounds, juce::Justification::centred, true);
         return;

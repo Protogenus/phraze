@@ -246,10 +246,11 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
                          &reverbMixValueLabel, &reverbSizeValueLabel,
                          &delayMixValueLabel, &delayFeedbackValueLabel })
     {
-        // DejaVu Sans contains the ∞ glyph used by the Mix readouts
-        // ("-∞ dB"); the Linux default font (Noto Sans) does not.
-        // On systems without DejaVu Sans this falls back to the
-        // default font, which also contains it (e.g. Segoe UI).
+        // The three Mix readouts (Dry/Voice/Reverb) use DejaVu Sans
+        // because they show "-∞ dB" at the minimum, and none of
+        // Audiowide, Orbitron or Inter contains the ∞ glyph (U+221E).
+        // DejaVu Sans is the system font on Linux; on Windows/macOS
+        // it falls back to the default font, which contains ∞ too.
         label->setColour (juce::Label::textColourId, PhrazeLookAndFeel::textLight);
         label->setJustificationType (juce::Justification::centred);
         addAndMakeVisible (label);
@@ -329,7 +330,14 @@ float PhrazeAudioProcessorEditor::uiScale() const
 
 juce::Font PhrazeAudioProcessorEditor::scaledFont (int designSize) const
 {
-    return juce::Font (juce::FontOptions (juce::jmax (9.0f, (float) designSize * uiScale())));
+    // Inter — the body font.
+    return PhrazeLookAndFeel::bodyFont ((int) juce::jmax (9.0f, (float) designSize * uiScale()));
+}
+
+juce::Font PhrazeAudioProcessorEditor::scaledDisplayFont (int designSize) const
+{
+    // Audiowide — the display font for value readouts.
+    return PhrazeLookAndFeel::displayFont ((int) juce::jmax (9.0f, (float) designSize * uiScale()));
 }
 
 juce::Font PhrazeAudioProcessorEditor::scaledHeaderFont (int designSize) const
@@ -345,17 +353,20 @@ juce::Font PhrazeAudioProcessorEditor::scaledTitleFont (int designSize) const
 void PhrazeAudioProcessorEditor::updateFonts()
 {
     // Every label font, in design pixels, scaled to the window.
-    // The value readout labels use DejaVu Sans 14; the rest use
-    // the default sans at their design size.
+    // Body labels use Inter; value readouts use Audiowide.
+    // The three Mix readouts (Dry/Voice/Reverb) stay on DejaVu
+    // Sans because they show "-∞ dB" at the minimum, and none of
+    // Audiowide, Orbitron or Inter contains the ∞ glyph (U+221E).
     rootKeyLabel.setFont (scaledFont (13));
     scaleLabel.setFont (scaledFont (13));
-    transposeValueLabel.setFont (juce::Font (juce::FontOptions (juce::jmax (9.0f, 16.0f * uiScale()), juce::Font::bold)));
-    formantValueLabel.setFont (scaledFont (14));
+    transposeValueLabel.setFont (scaledDisplayFont (16));
+    formantValueLabel.setFont (scaledDisplayFont (14));
     modeLabel.setFont (scaledFont (13));
     for (auto* label : { &pitchValueLabel, &glideValueLabel, &attackValueLabel, &releaseValueLabel,
-                         &dryValueLabel, &voiceValueLabel, &reverbValueLabel,
                          &reverbMixValueLabel, &reverbSizeValueLabel,
                          &delayMixValueLabel, &delayFeedbackValueLabel })
+        label->setFont (scaledDisplayFont (14));
+    for (auto* label : { &dryValueLabel, &voiceValueLabel, &reverbValueLabel })
         label->setFont (juce::Font ("DejaVu Sans", juce::jmax (9.0f, 14.0f * uiScale()), juce::Font::plain));
     statusLabel.setFont (scaledFont (14));
     voicesLabel.setFont (scaledFont (14));
@@ -1327,7 +1338,7 @@ void PhrazeAudioProcessorEditor::SampleRow::paint (juce::Graphics& g)
     g.drawLine (nx + 6.5f, ny - 9.0f, nx + 12.0f, ny - 6.0f, 1.6f);
 
     g.setColour (selected ? juce::Colours::white : PhrazeLookAndFeel::textLight);
-    g.setFont (juce::Font (juce::FontOptions (13.0f)));
+    g.setFont (PhrazeLookAndFeel::bodyFont (13));
     g.drawText (file.getFileName(), bounds.getX() + 26.0f, 0.0f,
                 bounds.getWidth() - 56.0f, bounds.getHeight(),
                 juce::Justification::centredLeft, true);

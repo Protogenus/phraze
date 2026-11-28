@@ -55,6 +55,23 @@ juce_add_plugin (PHRAZE
 
 juce_generate_juce_header (PHRAZE)
 
+# Embedded fonts (UI-SPEC.md §1): Audiowide (display), Orbitron
+# (headers/titles), Inter (body). They are compiled into the
+# plugin as binary data so it does not depend on the fonts being
+# installed on the user's machine. Loaded at runtime via
+# juce::Typeface::createSystemTypefaceFor (PhrazeLookAndFeel).
+juce_add_binary_data (PhrazeBinaryData
+    HEADER_NAME "PhrazeBinaryData.h"
+    NAMESPACE PhrazeBinaryData
+    SOURCES
+        Assets/Fonts/Audiowide-Regular.ttf
+        Assets/Fonts/Orbitron-Regular.ttf
+        Assets/Fonts/Orbitron-Bold.ttf
+        Assets/Fonts/Inter-Regular.ttf
+        Assets/Fonts/Inter-Medium.ttf
+        Assets/Fonts/Inter-Bold.ttf
+)
+
 target_sources (PHRAZE PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
@@ -77,6 +94,7 @@ target_compile_definitions (PHRAZE PRIVATE
 )
 
 target_link_libraries (PHRAZE PRIVATE
+    PhrazeBinaryData
     juce::juce_audio_utils
     juce::juce_audio_processors
     juce::juce_audio_formats

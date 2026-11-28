@@ -39,6 +39,29 @@ Grid / Flex Structure:
   status bar).
 - Bottom Status Bar (compact single row).
 
+## 1A. Fonts (Google Fonts, embedded — user decision, 2026-11-28)
+
+The TTF files live in `Assets/Fonts/` and are compiled into the
+plugin as binary data (`juce_add_binary_data`, `PhrazeBinaryData`),
+so the plugin does not depend on the fonts being installed on the
+user's machine. They load at runtime via
+`juce::Typeface::createSystemTypefaceFor` (PhrazeLookAndFeel).
+
+- **Audiowide** (Regular) — the display font. All value readouts:
+  Pitch, Glide, Attack, Release, Transpose, Formant, Reverb
+  Mix/Size, Delay Mix/Feedback.
+- **Orbitron** (Regular + Bold) — the header/titles font. Panel
+  titles (VOCAL LIBRARY, WAVEFORM, VOICE CONTROLS, MIX,
+  EFFECTS) in Orbitron Bold 18 pt, the PHRAZE logo, and the
+  "VOCAL INSTRUMENT" subtitle.
+- **Inter** (Regular, Medium, Bold) — the body font. Everything
+  else: labels, buttons, dropdowns, the status bar, the Vocal
+  Library file list, the TrimView text, popup menus.
+- **DejaVu Sans** (system font, not embedded) — only the three Mix
+  readouts (Dry/Voice/Reverb), because they show "-∞ dB" at the
+  minimum and none of Audiowide, Orbitron or Inter contains the
+  ∞ glyph (U+221E). Verified by inspecting the font files.
+
 ## 2. Top Header Bar
 
 Left — Logo & Title:

@@ -44,12 +44,12 @@ TrimView::TrimView (PhrazeAudioProcessor& proc,
 
     titleLabel.setText (juce::String::fromUTF8 ("Trim Sample — ") + sourceFile.getFileName(),
                         juce::dontSendNotification);
-    titleLabel.setFont (juce::Font (juce::FontOptions (16.0f, juce::Font::bold)));
+    titleLabel.setFont (PhrazeLookAndFeel::headerFont (16));
     titleLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textLight);
     addAndMakeVisible (titleLabel);
 
     modeLabel.setText ("Mode:", juce::dontSendNotification);
-    modeLabel.setFont (juce::Font (juce::FontOptions (13.0f)));
+    modeLabel.setFont (PhrazeLookAndFeel::bodyFont (13));
     modeLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textMuted);
     addAndMakeVisible (modeLabel);
 
@@ -92,7 +92,7 @@ TrimView::TrimView (PhrazeAudioProcessor& proc,
     };
     addAndMakeVisible (cancelButton);
 
-    infoLabel.setFont (juce::Font (juce::FontOptions (13.0f)));
+    infoLabel.setFont (PhrazeLookAndFeel::bodyFont (13));
     infoLabel.setColour (juce::Label::textColourId, PhrazeLookAndFeel::textLight);
     addAndMakeVisible (infoLabel);
     updateInfoLabel();

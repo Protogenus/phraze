@@ -45,6 +45,7 @@ private:
     // minimum so they never get unreadably tiny.
     float uiScale() const;
     juce::Font scaledFont (int designSize) const;
+    juce::Font scaledDisplayFont (int designSize) const;
     juce::Font scaledHeaderFont (int designSize) const;
     juce::Font scaledTitleFont (int designSize) const;
     // Re-applies all label fonts at the current window scale.
