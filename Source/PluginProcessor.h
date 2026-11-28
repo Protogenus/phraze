@@ -7,8 +7,6 @@
 #include "SoundbankManager.h"
 #include "PresetManager.h"
 #include "SampleImporter.h"
-#include "MelodyPattern.h"
-#include "MelodyLibrary.h"
 
 // PHRAZE — Vocal Instrument. Audio processor.
 //
@@ -162,45 +160,6 @@ public:
     // Inject MIDI from the GUI keyboard (the editor's piano keys).
     // The messages are merged into the next processBlock.
     void injectMidi (const juce::MidiMessage& message);
-
-    // Melody mode. When enabled, pressing a single piano key
-    // plays a whole melody pattern through the vocal engine,
-    // transposed so the pattern's root lands on the pressed key.
-    // The pattern is a sequence of MIDI notes (a built-in .mid
-    // from Melodies/, or a user melody saved from the piano
-    // roll); each pattern note triggers the loaded vocal sample
-    // pitched to that note, through the same voice synths as a
-    // direct key press. A new key press restarts the pattern
-    // (choke). The melody plays only while the trigger key is
-    // held: releasing it stops the pattern (sequencer + voices).
-    // When Melody is off, or no pattern is selected, a key press
-    // plays a single note exactly as before.
-    MelodyLibrary& getMelodyLibrary() { return melodyLibrary; }
-    bool isMelodyEnabled() const { return melodyEnabled.load(); }
-    // The selected pattern's relative file path (e.g.
-    // "Arpeggios/Arp_01_A.mid" or "User/My Melody.mid"), or ""
-    // when none is selected. Stored in the preset/state.
-    juce::String getMelodyPatternFile() const;
-    // Select a pattern (message thread): loads it via the
-    // library and hands it to the audio thread. Stores the file
-    // path for the preset/state.
-    // Select a melody pattern by its relative file path. When
-    // syncKeyScale is true (a user picking a pattern), the
-    // pattern's key — from the manifest entry, or from a
-    // "X minor"/"X Major" token in the filename — sets the Key
-    // and Scale parameters so the scale lock does not drop the
-    // pattern's notes. Pass false when a preset load or project
-    // restore is setting the pattern: the preset's (or DAW
-    // state's) own Key/Scale win.
-    void setMelodyPattern (const juce::String& file, bool syncKeyScale = true);
-    // Play a pattern immediately at its root note (no
-    // transposition), for the piano roll's Play button. Does NOT
-    // change the selected pattern or the Melody on/off state.
-    // The pattern is played through the vocal engine; pass
-    // nullptr to stop.
-    void triggerMelodyPreview (std::shared_ptr<const Melody::Pattern> pattern);
-    // Stop a playing pattern (message thread).
-    void stopMelody();
 
     // MIDI Learn.
     void setMidiLearnArmed (bool armed);
@@ -360,51 +319,10 @@ private:
     };
     PreviewPlayer preview;
 
-    //======================================================================
-    // Melody mode (see the public section). The sequencer and the
-    // current pattern live on the AUDIO thread only. The message
-    // thread (pattern picker, piano roll, preset/state load) only
-    // enqueues commands into a lock-free queue; processMelody
-    // (called from processBlock) applies them. That is the same
-    // shape as the PreviewPlayer, and it avoids the old
-    // trim-preview data race (a plain voice mutated from the
-    // message thread while the audio thread rendered it).
-    // Pattern data itself is reference-counted and cached in the
-    // MelodyLibrary, which always holds a reference, so the audio
-    // thread never frees a pattern.
-    struct MelodyCommand
-    {
-        bool setPattern = false;
-        std::shared_ptr<const Melody::Pattern> pattern; // null = clear
-        int triggerNote = -1; // >= 0: start the pattern at this note
-        bool stop = false;
-    };
-    void processMelodyCommands();
-    // Advance the sequencer one block and add its events to
-    // synthMidi (note-ons/offs, scale-locked, through the voice
-    // synths). Audio thread only.
-    void processMelody (int numSamples, juce::MidiBuffer& synthMidi);
-    // Stop every sounding voice, clear the note counts and chord
-    // tracking, and stop the melody sequencer. Audio thread only.
+    // Stop every sounding voice and clear the note counts and
+    // chord tracking. Audio thread only.
     void chokeAllVoices();
-    // Start the current pattern at a trigger note (audio thread
-    // only): chokes the previous sound, then starts the
-    // sequencer. Does nothing when no pattern is loaded.
-    void startMelodyPattern (int triggerNote);
-    // Message thread: enqueue a command for the audio thread.
-    void enqueueMelodyCommand (const MelodyCommand& cmd);
-    Melody::Sequencer melodySequencer;
-    std::shared_ptr<const Melody::Pattern> melodyPattern; // audio thread only
-    // Notes the sequencer actually started (audio thread only):
-    // a pattern note-off is only sent when its note-on was sent,
-    // so a note skipped by the scale lock (or by a scale change
-    // mid-pattern) can never leave a stuck voice.
-    std::array<bool, 128> melodyNoteOn {};
-    int melodyTriggerNote = -1; // audio thread only
-    std::atomic<bool> melodyEnabled { false };
     std::atomic<bool> hostBpmValid { false };
-    juce::AbstractFifo melodyFifo { 8 };
-    MelodyCommand melodyCommands[8];
 
     // Pending import (between beginImport and finishImport).
     SampleImporter::LoadResult pendingImport;
@@ -417,13 +335,6 @@ private:
     // message thread.
     Phraze::Preset currentPreset;
     juce::String currentPresetFilePath; // the file the preset came from
-    // The selected melody pattern's relative file path (e.g.
-    // "Arpeggios/Arp_01_A.mid" or "User/My Melody.mid"), or ""
-    // when none is selected. Guarded by stateLock, like the
-    // preset: getStateInformation may be called off the message
-    // thread, while setMelodyPattern writes it from the message
-    // thread.
-    juce::String melodyPatternFile;
     mutable juce::CriticalSection stateLock;
 
     // The active sample's effective trim (seconds, clamped to the
@@ -437,9 +348,6 @@ private:
     std::unique_ptr<juce::PropertiesFile> properties;
     SoundbankManager soundbank;
     PresetManager presets;
-    // Declared after soundbank: the library needs the soundbank
-    // (members initialise in declaration order).
-    MelodyLibrary melodyLibrary;
 
     juce::String statusMessage = "Ready";
     juce::CriticalSection statusLock;

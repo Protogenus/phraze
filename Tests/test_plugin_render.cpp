@@ -531,6 +531,52 @@ void runPluginRenderTests()
         emptyBank.deleteRecursively();
     }
 
+    // 14b. Old DAW states still load: a project saved before
+    // Melody was removed carries a "melodyOn" parameter value
+    // and a "melodyPattern" state property. Both must be
+    // ignored, not fail the load.
+    {
+        juce::MemoryBlock state;
+        proc.getStateInformation (state);
+        std::unique_ptr<juce::XmlElement> xml (juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize()));
+        CHECK (xml != nullptr);
+        if (xml != nullptr)
+        {
+            xml->setAttribute ("melodyPattern", "Arpeggios/Arp_01_A.mid");
+            // The APVTS parameter children are PARAM elements
+            // with id/value attributes.
+            bool hasParams = false;
+            for (auto* child : xml->getChildIterator())
+                if (child->hasTagName ("PARAM")) { hasParams = true; break; }
+            CHECK (hasParams);
+            auto* stale = new juce::XmlElement ("PARAM");
+            stale->setAttribute ("id", "melodyOn");
+            stale->setAttribute ("value", 1.0);
+            xml->addChildElement (stale);
+            juce::MemoryBlock doctored;
+            juce::AudioProcessor::copyXmlToBinary (*xml, doctored);
+
+            PhrazeAudioProcessor proc3;
+            const juce::File emptyBank = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                             .getChildFile ("PhrazeTests-EmptyBank2");
+            emptyBank.deleteRecursively();
+            emptyBank.createDirectory();
+            proc3.getSoundbank().setSoundbankPath (emptyBank);
+            proc3.getSoundbank().ensureLayout();
+            proc3.prepareToPlay (44100.0, 512);
+            proc3.setStateInformation (doctored.getData(), (int) doctored.getSize());
+            CHECK (proc3.apvts.getParameter ("melodyOn") == nullptr); // parameter is gone
+            CHECK (proc3.hasSample());
+            juce::AudioBuffer<float> buffer (2, 512);
+            buffer.clear();
+            juce::MidiBuffer midi;
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.9f), 0);
+            proc3.processBlock (buffer, midi);
+            CHECK (rmsOf (buffer) > 0.01);
+            emptyBank.deleteRecursively();
+        }
+    }
+
     // Library: the Vocal Library list is built from the preset
     // menu groups and the sample file list. With a preset saved
     // in the soundbank and a sample imported, both must appear.
@@ -562,6 +608,72 @@ void runPluginRenderTests()
         CHECK (samples.size() == 1);
         if (samples.size() == 1)
             CHECK (samples[0].getFileName() == "test-C3.wav");
+    }
+
+    // 15. Default reverb is lighter: the Mix Reverb return
+    // defaults to -12 dB, so the wet-only tail after the voice
+    // ends sits well below the voice level. (At the old 0 dB
+    // default the tail was nearly as loud as the voice.)
+    {
+        // The APVTS parameter itself defaults to -12 dB.
+        PhrazeAudioProcessor fresh;
+        auto* reverbParam = fresh.apvts.getParameter ("reverbLevel");
+        CHECK (reverbParam != nullptr);
+        if (reverbParam != nullptr)
+            CHECK_NEAR (reverbParam->getNormalisableRange().convertFrom0to1 (
+                            reverbParam->getValue()), -12.0, 1e-4);
+
+        Phraze::Preset revPreset;
+        revPreset.name = "ReverbDefault";
+        revPreset.mode = Phraze::Mode::Chop;
+        revPreset.sample = "samples/test-C3.wav";
+        revPreset.rootNote = 60;
+        revPreset.voiceDb = 0.0f;
+        revPreset.dryDb = -60.0f;  // dry path off
+        // reverbDb is deliberately left at the struct default
+        // (-12 dB): this section tests the default itself.
+        revPreset.delayMix = 0.0f; // delay return off
+        revPreset.formant = 0.0f;
+        proc.applyPreset (revPreset);
+        CHECK_NEAR (revPreset.reverbDb, -12.0, 1e-6);
+
+        // Flush any leftover reverb from the earlier sections.
+        for (int i = 0; i < 30; ++i)
+            processOneBlock (proc, {});
+
+        // Play the 1 s trim; the voice ends at the trim end
+        // (one-shot, block ~86). Measure the voice level while
+        // it sounds, then the pure reverb tail after it ends.
+        double voiceSum = 0.0;
+        int voiceBlocks = 0;
+        double tailSum = 0.0;
+        int tailBlocks = 0;
+        for (int b = 0; b < 120; ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.9f), 0);
+            const double rms = processOneBlock (proc, midi);
+            if (b >= 20 && b < 50)
+            {
+                voiceSum += rms * rms;
+                ++voiceBlocks;
+            }
+            else if (b >= 90 && b < 116)
+            {
+                tailSum += rms * rms;
+                ++tailBlocks;
+            }
+        }
+        const double voiceRms = std::sqrt (voiceSum / juce::jmax (1, voiceBlocks));
+        const double tailRms = std::sqrt (tailSum / juce::jmax (1, tailBlocks));
+        std::printf ("reverb default: voice RMS %.4f, tail RMS %.4f (ratio %.3f)\n",
+                     voiceRms, tailRms, tailRms / juce::jmax (1e-9, voiceRms));
+        CHECK (voiceRms > 0.01);
+        // Calibrated: the ratio is 0.125 at the -12 dB default and
+        // 0.314 at the old 0 dB default, so 0.2 passes the new
+        // default with margin and rejects the old one.
+        CHECK (tailRms < 0.2 * voiceRms);
     }
 
     // Restore the machine's settings and clean up.

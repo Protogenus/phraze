@@ -73,15 +73,17 @@ Left — Logo & Title:
 - Subtitle text: VOCAL INSTRUMENT (small tracked-out uppercase
   underneath).
 
-Center — Preset Bar:
+Center — empty:
 
-- Previous preset button (◀) and Next preset button (▶) on the
-  left of the selector.
-- Dropdown select box showing "Default Preset" with a down
-  arrow (▼).
+- The old preset selector (prev/next arrows + a wide button
+  showing the current preset name, "Default Preset") was
+  removed (2026-11-28). The top-middle is empty space.
 
-Right — Utility Icon Buttons (3 square dark buttons):
+Right — Utility Icon Buttons (4 square dark buttons):
 
+- Default Presets (list icon): opens the preset menu, grouped
+  by pack, with the current preset ticked. Picking a preset
+  loads it. Presets are also picked from the Vocal Library list.
 - Save (floppy disk icon)
 - Delete (trash can icon)
 - Settings (gear icon)
@@ -232,7 +234,7 @@ strip above the waveform.
   and a slim pill fader thumb, and a dB readout box below:
   - Dry — fader at the top, readout: 0.0 dB
   - Voice — fader near middle/upper-middle, readout: 0.0 dB
-  - Reverb — fader at the top, readout: 0.0 dB
+  - Reverb — fader near the top, readout: -12.0 dB
 - The fader thumb sits ON the slot (connected, no gap) — the
   mockup render shows the slider tops detached; that is an
   artefact to correct, not copy (SPEC.md §8.8).
@@ -273,31 +275,25 @@ strip above the waveform.
     range shows a subtle purple tint.
 - Status Bar (bottom strip):
   - Left: Glowing purple indicator dot + Ready
-  - Centre: Melody toggle button, pattern picker button
-    (shows the selected pattern's name, or "No pattern"),
-    Edit button (opens the piano roll). The picker and Edit
-    are greyed out while Melody is off.
-  - Right: Radio/dot indicator + MIDI Learn, followed by
-    Voices: 16
+  - Centre: MIDI Learn button
+  - Right: Voices: 32
 
 ## 6. Quick Summary Checklist
 
 Controls needed: Custom rotary knobs (with value readout boxes),
 vertical faders (with dB readouts), dropdown selects, steppers
-(0 st), drag-and-drop file zone + file list with active selection
+(0 st), file list with active selection
 & delete ×, waveform display with playback position line, bottom
-playable/highlighted piano keyboard, preset bar, header icon
-buttons, and effects power toggle. Melody mode: a Melody toggle,
-a pattern picker button, and an Edit button in the status bar,
-plus the piano roll dialog (§8).
+playable/highlighted piano keyboard, header icon
+buttons, and effects power toggle.
 
-Exact text strings to include: PHRAZE, VOCAL INSTRUMENT, Default
-Preset, VOCAL LIBRARY, Browse...,
+Exact text strings to include: PHRAZE, VOCAL INSTRUMENT,
+VOCAL LIBRARY, Browse...,
 WAVEFORM, Scale Lock, Chromatic, Key, C, TRANSPOSE, 0 st, FORMANT,
 0.00, VOICE CONTROLS, Pitch, Glide, 0 ms, Attack, 2 ms, Release,
-120 ms, MIX, Dry, 0.0 dB, Voice, 0.0 dB, Reverb, 0.0 dB, EFFECTS,
+120 ms, MIX, Dry, 0.0 dB, Voice, 0.0 dB, Reverb, -12.0 dB, EFFECTS,
 Hall, Mix, 50 %, Size, 60 %, Delay, 1/4 Dotted, 25 %, Feedback,
-Ready, MIDI Learn, Voices: 16.
+Ready, MIDI Learn, Voices: 32.
 
 File-list row filenames: none are shipped. The mockup's example
 filenames are OCR/mockup info — ignore them completely, never add
@@ -332,76 +328,11 @@ afterwards.
   spot in the sample, same length, clamped inside the file.
   Dragging a handle still resizes that end.
 
-## 8. Melody Mode
+## 8. Melody Mode — REMOVED (2026-11-28)
 
-When Melody is on, pressing a single piano key plays a whole
-melody pattern through the vocal engine, transposed so the
-pattern starts on the pressed key. The pattern is a sequence of
-MIDI notes from a .mid file; each pattern note triggers the
-loaded vocal sample pitched to that note, through the same voice
-engine as playing the key directly. The sound always comes from
-the user's own loaded vocal sample — the patterns are MIDI only,
-no audio.
-
-- Transposition rule: the pattern's root is its first note
-  (chronologically; ties: lowest pitch). Every pattern note is
-  shifted by (pressedKey − rootNote), so the melody starts on
-  the pressed key.
-- Tempo: the host tempo when the host provides one, otherwise
-  the pattern's own BPM (from the .mid tempo / the manifest).
-- Controls (status bar, §5): a Melody toggle button (glows
-  purple when on, like the active Mode button), a pattern picker
-  button showing the selected pattern's name ("No pattern" when
-  none is selected), and an Edit button that opens the piano
-  roll. The picker and Edit are greyed out while Melody is off.
-- Pattern picker (popup menu, grouped by category): Melodies,
-  Arpeggios, Chords, Bass, Riffs, Drums, then User. Each item
-  shows the pattern name, and its key and BPM where known
-  (e.g. "Arp_01_A  (A  120 BPM)"). The current pattern is
-  ticked. The last item is "Edit Melody..." (opens the piano
-  roll). When no patterns are found the menu shows
-  "(No melody patterns found)".
-- Behaviour: pressing a new key while a pattern is playing
-  restarts the pattern from the pressed key (the same choke as
-  Chop mode — the new pattern replaces the old one). Releasing
-  the key does not stop the pattern; it plays to its end.
-  Pattern notes go through the same scale-lock and choke rules
-  as direct key presses (out-of-scale pattern notes are skipped
-  in Major/Minor). Melody on with no pattern selected behaves
-  exactly like Melody off (a single note). Melody is an
-  additional layer over Chop/Chord/Note — it does not change
-  those modes.
-- The Melody on/off state and the selected pattern are saved in
-  the preset and in the DAW project state.
-
-### 8A. Piano Roll Dialog ("Piano Roll - Edit Melody", 920×680)
-
-A separate dialog for creating your own melody. Dark panels,
-violet accent, Orbitron title, Inter body — the same theme as
-the faceplate.
-
-- Grid: pitch on the vertical axis (3 octaves, C2–B4 by
-  default; expands to fit a loaded pattern's notes, up to
-  C1–B5), time on the horizontal axis in 16th-note steps
-  (2 bars by default, up to 4 bars). A piano strip on the left
-  shows the note names on the C rows. Bar numbers ("Bar 1",
-  "Bar 2", ...) sit above the grid.
-- Interactions: click an empty cell to place a 1-step note
-  (click-and-drag places and positions it in one gesture);
-  drag a note to move it; drag a note's right edge to change
-  its length; double-click (or right-click) a note to delete
-  it. A hint line under the grid states all four.
-- Name field (top left) for the melody's name; an info line
-  (top right) shows the note count, bar count, and pitch range.
-- Play plays the edited melody through the vocal engine at the
-  pattern's root (so it sounds as written); Stop silences it.
-  Save writes it as a .mid file into the soundbank's
-  Melodies/User/ folder and closes the dialog; the saved
-  melody is selected and appears under "User" in the pattern
-  picker. Close closes without saving.
-- Opening the piano roll with a pattern selected loads that
-  pattern's notes into the grid for editing. A pattern longer
-  than 4 bars is loaded truncated to its first 4 bars (the
-  info line says so).
-- Scope (v1): pitch + time + note on/off + length. No velocity
-  editing, no CC lanes, no zoom.
+Melody mode (the status-bar Melody toggle, pattern picker,
+piano roll dialog, and the 260 built-in .mid patterns) was
+removed entirely. Users build melodies in their DAW's piano
+roll. The status bar now holds only the status text, MIDI
+Learn (centred), and Voices: 32 (§5). The Melodies/ folder,
+the Melody sources, and the melody APVTS parameter are gone.

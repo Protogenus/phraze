@@ -100,6 +100,29 @@ void runPresetJsonTests()
         CHECK (minimal.mode == Phraze::Mode::Chop);
         CHECK (minimal.rootNote == 60);
         CHECK_NEAR (minimal.dryDb, 0.0, 1e-6); // missing dryDb = new default (0.0 dB)
+        CHECK_NEAR (minimal.reverbDb, -12.0, 1e-6); // missing reverbDb = new default
+    }
+
+    // The Mix Reverb default is -12 dB: the reverb sits behind
+    // the vocal instead of level with it. An explicit 0.0 still
+    // round-trips as 0.0 — the default never overwrites a value.
+    {
+        Phraze::Preset fresh;
+        CHECK_NEAR (fresh.reverbDb, -12.0, 1e-6);
+        CHECK_NEAR (fresh.dryDb, 0.0, 1e-6);
+        CHECK_NEAR (fresh.voiceDb, 0.0, 1e-6);
+
+        Phraze::Preset a;
+        Phraze::Preset aBack;
+        CHECK (Phraze::Preset::fromJson (a.toJson(), aBack));
+        CHECK_NEAR (aBack.reverbDb, -12.0, 1e-6); // default round-trips
+
+        Phraze::Preset loud;
+        loud.reverbDb = 0.0f;
+        Phraze::Preset back;
+        CHECK (Phraze::Preset::fromJson (loud.toJson(), back));
+        CHECK_NEAR (back.reverbDb, 0.0, 1e-6); // explicit 0.0 preserved
+        CHECK (loud.toJson().contains ("\"reverbDb\": 0"));
     }
 
     // forNewSample picks up the mode's default Attack/Release.

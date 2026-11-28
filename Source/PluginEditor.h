@@ -6,7 +6,6 @@
 #include "PhrazeKeyboard.h"
 #include "WaveformDisplay.h"
 #include "TrimView.h"
-#include "PianoRollView.h"
 
 // PHRAZE — Vocal Instrument. The editor.
 //
@@ -56,16 +55,12 @@ private:
 
     void startImport (const juce::File& file);
     void showTrimView (const SampleImporter::LoadResult& result, const juce::File& file);
-    void refreshPresetMenuButton();
     void refreshLibraryList();
     void layoutLibraryRows();
     void removeSampleFile (const juce::File& file);
     void removePresetAtIndex (int index);
     void showPresetMenu();
     void showSettingsMenu();
-    void showMelodyPatternMenu();
-    void showPianoRoll();
-    void refreshMelodyControls();
     void checkSoundbankState();
     void locateSoundbank();
     void importExpansionPack();
@@ -75,11 +70,11 @@ private:
     juce::String formatParamValue (const juce::String& paramId) const;
 
     // A square button that draws a vector icon (floppy, trash, gear,
-    // prev/next triangles). The icons are drawn, not text, so they
-    // look the same on every platform regardless of font coverage.
+    // list, prev/next triangles). The icons are drawn, not text, so
+    // they look the same on every platform regardless of font coverage.
     struct IconButton : public juce::TextButton
     {
-        enum class Icon { Save, Delete, Settings, Prev, Next };
+        enum class Icon { Save, Delete, Settings, Prev, Next, Presets };
         explicit IconButton (Icon icon);
         void paintButton (juce::Graphics& g, bool shouldDrawButtonAsHighlighted,
                           bool shouldDrawButtonAsDown) override;
@@ -112,10 +107,11 @@ private:
     PhrazeAudioProcessor& processor;
     PhrazeLookAndFeel lookAndFeel;
 
-    // Header.
-    IconButton presetPrevButton { IconButton::Icon::Prev };
-    IconButton presetNextButton { IconButton::Icon::Next };
-    juce::TextButton presetMenuButton { "Default Preset" };
+    // Header. The Default Presets button opens the preset menu
+    // (grouped by pack); presets are also picked from the Vocal
+    // Library list. The old header preset selector (arrows + a
+    // wide button showing the current preset name) was removed.
+    IconButton presetsButton { IconButton::Icon::Presets };
     IconButton saveButton { IconButton::Icon::Save };
     IconButton deleteButton { IconButton::Icon::Delete };
     IconButton settingsButton { IconButton::Icon::Settings };
@@ -192,21 +188,6 @@ private:
     juce::TextButton midiLearnButton { "MIDI Learn" };
     juce::Label voicesLabel { {}, "Voices: 32" };
 
-    // Melody mode (status bar): the on/off toggle, the pattern
-    // picker button (shows the selected pattern's name), and the
-    // Edit button that opens the piano roll. The toggle is a
-    // TextButton (not a ToggleButton): the LookAndFeel draws
-    // every ToggleButton as a bare power glyph, which would leave
-    // it unlabeled here. As a TextButton it shows "Melody" and
-    // glows when on, like the MIDI Learn button.
-    juce::TextButton melodyToggle { "Melody" };
-    juce::TextButton melodyPatternButton { "No pattern" };
-    juce::TextButton melodyEditButton { "Edit" };
-    juce::TextButton melodyStopButton { "Stop" };
-    std::unique_ptr<juce::DialogWindow> pianoRollDialog;
-    juce::String lastMelodyPattern;
-    bool lastMelodyOn = false;
-
     // APVTS attachments.
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> pitchAttachment, glideAttachment,
         attackAttachment, releaseAttachment, formantAttachment, dryAttachment, voiceAttachment,
@@ -215,7 +196,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rootKeyAttachment,
         scaleAttachment, reverbTypeAttachment, delayTimeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> effectsPowerAttachment,
-        reverbPowerAttachment, delayPowerAttachment, melodyAttachment;
+        reverbPowerAttachment, delayPowerAttachment;
 
     // MIDI Learn: the controls that can be learned, and their param IDs.
     std::map<juce::Component*, juce::String> learnableControls;
@@ -225,7 +206,6 @@ private:
 
     // Timer-polled state (to avoid redundant repaints).
     juce::String lastStatusText;
-    juce::String lastPresetButtonText;
     juce::String lastLibrarySignature;
     int lastKey = -1;
     int lastScale = -1;

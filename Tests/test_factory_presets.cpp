@@ -22,9 +22,9 @@ static void checkFactoryPresetJson()
     // A Note preset with a key/scale, as the builder emits it.
     const char* noteJson = R"JSON({
       "version": 1,
-      "name": "Choir In D Minor",
+      "name": "Melodic D Minor Choir",
       "mode": "Note",
-      "sample": "samples/Choir In D Minor.wav",
+      "sample": "samples/Melodic D Minor Choir.wav",
       "rootNote": 60,
       "tune": 0.0,
       "attackMs": 80.0,
@@ -37,22 +37,22 @@ static void checkFactoryPresetJson()
       "pitchSt": 0.0,
       "transposeSt": 0.0,
       "formant": 0.0,
-      "mix": {"dryDb": 0.0, "voiceDb": 0.0, "reverbDb": 0.0},
+      "mix": {"dryDb": 0.0, "voiceDb": 0.0, "reverbDb": -12.0},
       "reverb": {"type": "Hall", "mix": 0.5, "size": 0.6, "damping": 0.5, "width": 1.0},
       "delay": {"time": "1/4 Dotted", "mix": 0.25, "feedback": 0.35},
       "effectsOn": true, "reverbOn": true, "delayOn": true,
-      "melodyOn": false, "melodyPattern": "",
       "trimStartSec": 0.0, "trimEndSec": 0.0
     })JSON";
 
     Phraze::Preset p;
     CHECK (Phraze::Preset::fromJson (noteJson, p));
-    CHECK (p.name == "Choir In D Minor");
+    CHECK (p.name == "Melodic D Minor Choir");
     CHECK (p.mode == Phraze::Mode::Note);
-    CHECK (p.sample == "samples/Choir In D Minor.wav");
+    CHECK (p.sample == "samples/Melodic D Minor Choir.wav");
     CHECK (p.rootNote == 60);
     CHECK (p.key == 2); // D
     CHECK (p.scale == ScaleLock::Scale::Minor);
+    CHECK_NEAR (p.reverbDb, -12.0, 1e-6); // builder default: reverb behind the vocal
     CHECK_NEAR (p.attackMs, 80.0, 1e-6);
     CHECK_NEAR (p.releaseMs, 500.0, 1e-6);
     CHECK_NEAR (p.trimStartSec, 0.0, 1e-9);
@@ -61,9 +61,9 @@ static void checkFactoryPresetJson()
     // A Chop preset: short file, no key token, default C / Chromatic.
     const char* chopJson = R"JSON({
       "version": 1,
-      "name": "Trance Female Vox Ahh",
+      "name": "Female Punchy Ahh",
       "mode": "Chop",
-      "sample": "samples/Trance Female Vox Ahh.wav",
+      "sample": "samples/Female Punchy Ahh.wav",
       "rootNote": 60,
       "tune": 0.0,
       "attackMs": 2.0,
@@ -76,11 +76,10 @@ static void checkFactoryPresetJson()
       "pitchSt": 0.0,
       "transposeSt": 0.0,
       "formant": 0.0,
-      "mix": {"dryDb": 0.0, "voiceDb": 0.0, "reverbDb": 0.0},
+      "mix": {"dryDb": 0.0, "voiceDb": 0.0, "reverbDb": -12.0},
       "reverb": {"type": "Hall", "mix": 0.5, "size": 0.6, "damping": 0.5, "width": 1.0},
       "delay": {"time": "1/4 Dotted", "mix": 0.25, "feedback": 0.35},
       "effectsOn": true, "reverbOn": true, "delayOn": true,
-      "melodyOn": false, "melodyPattern": "",
       "trimStartSec": 0.0, "trimEndSec": 0.0
     })JSON";
 
@@ -89,6 +88,7 @@ static void checkFactoryPresetJson()
     CHECK (c.mode == Phraze::Mode::Chop);
     CHECK (c.key == 0);
     CHECK (c.scale == ScaleLock::Scale::Chromatic);
+    CHECK_NEAR (c.reverbDb, -12.0, 1e-6);
     CHECK_NEAR (c.attackMs, 2.0, 1e-6);
     CHECK_NEAR (c.releaseMs, 120.0, 1e-6);
 
@@ -198,6 +198,7 @@ static void checkFactoryPackOnDisk()
         CHECK (p.sample == "samples/" + sampleFile);
         CHECK (p.key >= 0 && p.key < 12);
         CHECK (p.scale == ScaleLock::scaleFromString (scale));
+        CHECK_NEAR (p.reverbDb, -12.0, 1e-6); // every pack preset: reverb behind the vocal
         CHECK (p.trimStartSec == 0.0);
         CHECK (p.trimEndSec == 0.0);
 
@@ -212,6 +213,43 @@ static void checkFactoryPackOnDisk()
 
     std::printf ("factory presets: validated %d presets from the pack\n", checked);
     CHECK (checked == (int) arr->size());
+
+    // The user renamed every preset and removed the ones not on
+    // their list (2026-11-28): the pack is 53 presets, the
+    // "Drill Choir" category is now "Sus Choir", and none of the
+    // 15 removed titles may appear.
+    CHECK (checked == 53);
+    {
+        std::set<juce::String> categories, titles;
+        for (const auto& entry : *arr)
+        {
+            auto* e = entry.getDynamicObject();
+            CHECK (e != nullptr);
+            categories.insert (e->getProperty ("category").toString());
+            titles.insert (e->getProperty ("title").toString());
+        }
+        CHECK (categories.count ("Sus Choir") == 1);
+        CHECK (categories.count ("Drill Choir") == 0);
+        CHECK (categories.size() == 6);
+        static const char* removed[] = {
+            "Ahh Female Elegant Vocal B Major",
+            "Amazing Choir Hook", "Cavernous Male Choir",
+            "Hbsamples Hbs Inferno Choir D3-A5 104 BPM",
+            "Metro Boomin x Gunna Type Loop Choir", "Modal Choral Oohs",
+            "Old School Ooh Choir", "Ys Production Choir Simple Melody",
+            "Ambient Pad Choir", "Angel Choir Pad Part 4",
+            "Dreamy Ethereal Choir 1",
+            "Choirs And Angels 2", "Heaven x Church Choir",
+            "Rock The Party", "Ying Yang Choir Drill",
+        };
+        for (const auto* name : removed)
+            CHECK (titles.count (juce::String (name)) == 0);
+        // Spot-check a few of the user's new names are present.
+        CHECK (titles.count ("Female Ether Ahh") == 1);
+        CHECK (titles.count ("Choir of Angels III") == 1);
+        CHECK (titles.count ("Gargoyle Choir") == 1);
+        CHECK (titles.count ("Nordic Siren Choir") == 1);
+    }
 
     // End-to-end: load two real pack presets (one Note, one Chop)
     // through the manager (so the current entry is set and the
@@ -272,6 +310,25 @@ static void checkFactoryPackOnDisk()
         proc.releaseResources();
     }
     std::printf ("factory presets: 2 pack presets loaded and rendered audio\n");
+
+    // The preset menu (opened from the header's Default Presets
+    // icon) groups by pack: it must show the renamed "Sus Choir"
+    // category and no "Drill Choir".
+    {
+        PhrazeAudioProcessor proc;
+        proc.getSoundbank().setSoundbankPath (packRootDir);
+        proc.getPresets().rescan();
+        const auto groups = proc.getPresets().getMenuGroups();
+        bool hasSus = false, hasDrill = false;
+        for (const auto& g : groups)
+        {
+            if (g.first == "Sus Choir") hasSus = true;
+            if (g.first == "Drill Choir") hasDrill = true;
+        }
+        CHECK (hasSus);
+        CHECK (! hasDrill);
+        CHECK (groups.size() == 6);
+    }
 }
 
 void runFactoryPresetTests()
