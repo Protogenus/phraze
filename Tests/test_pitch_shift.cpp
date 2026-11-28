@@ -69,6 +69,79 @@ namespace
             writer->writeFromAudioSampleBuffer (sine, 0, numSamples);
     }
 
+    void writeVowelWav (const juce::File& file, double sampleRate = 44100.0)
+    {
+        // Synthetic vowel: 110 Hz harmonic stack, amplitudes
+        // shaped by a formant envelope with peaks near
+        // 730/1090/2440 Hz (an /a/-like vowel), 2 s long.
+        const int numSamples = (int) (2.0 * sampleRate);
+        juce::AudioBuffer<float> vowel (2, numSamples);
+        auto envelope = [] (double f) {
+            auto gauss = [] (double f, double c, double sigmaOct, double w) {
+                const double o = std::log2 (f / c) / sigmaOct;
+                return w * std::exp (-0.5 * o * o);
+            };
+            return 0.30 + gauss (f, 730.0, 0.30, 1.0)
+                       + gauss (f, 1090.0, 0.30, 0.8)
+                       + gauss (f, 2440.0, 0.35, 0.6);
+        };
+        for (int i = 0; i < numSamples; ++i)
+        {
+            double s = 0.0;
+            for (int h = 1; h <= 36; ++h)
+            {
+                const double f = 110.0 * h;
+                if (f > 4000.0) break;
+                s += envelope (f) * std::sin (2.0 * juce::MathConstants<double>::pi
+                                              * f * (double) i / sampleRate + 0.7 * h);
+            }
+            s *= 0.25;
+            const double fade = juce::jmin (1.0, juce::jmin ((double) i, (double) (numSamples - i))
+                                                  / (0.01 * sampleRate));
+            vowel.setSample (0, i, (float) (s * fade));
+            vowel.setSample (1, i, (float) (s * fade));
+        }
+
+        juce::WavAudioFormat wav;
+        auto* stream = new juce::FileOutputStream (file);
+        std::unique_ptr<juce::AudioFormatWriter> writer (
+            wav.createWriterFor (stream, sampleRate, 2, 24, {}, 0));
+        CHECK (writer != nullptr);
+        if (writer != nullptr)
+            writer->writeFromAudioSampleBuffer (vowel, 0, numSamples);
+    }
+
+    // Share of the 300-3500 Hz energy in [loHz, hiHz], measured
+    // on a 4096-sample Hann-windowed segment at `fromSample`
+    // (steady state, past the ADSR attack/decay and the
+    // shifter's latency).
+    double bandEnergyShare (const std::vector<float>& audio, int fromSample,
+                            double loHz, double hiHz, double sampleRate = 44100.0)
+    {
+        const int N = 4096;
+        // performFrequencyOnlyForwardTransform requires an array
+        // of 2 * getSize() floats (some FFT engines need the
+        // extra space); passing only N corrupts the heap.
+        std::vector<float> data ((size_t) (2 * N), 0.0f);
+        for (int i = 0; i < N; ++i)
+        {
+            const double w = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi
+                                                   * i / (N - 1));
+            data[(size_t) i] = (float) (audio[(size_t) (fromSample + i)] * w);
+        }
+        juce::dsp::FFT fft (12); // 2^12 = 4096
+        fft.performFrequencyOnlyForwardTransform (data.data());
+        const double binHz = sampleRate / N;
+        auto band = [&] (double lo, double hi) {
+            double s = 0.0;
+            for (int i = (int) (lo / binHz); i < (int) (hi / binHz) && i < N / 2; ++i)
+                s += (double) data[(size_t) i] * data[(size_t) i];
+            return s;
+        };
+        const double total = band (300.0, 3500.0);
+        return total > 0.0 ? band (loHz, hiHz) / total : 0.0;
+    }
+
     // Render a note and record the per-block RMS plus the raw
     // audio (channel 0). Returns the last block index whose RMS
     // is above `threshold` (-1 if never audible).
@@ -247,6 +320,71 @@ void runPitchShiftTests()
                      audioSec, elapsed, load * 100.0);
         CHECK (load < 3.0); // generous: must be nowhere near real-time trouble
     }
+
+    if (props != nullptr)
+        props->setValue ("soundbankPath", previousPath);
+    tempBank.deleteRecursively();
+}
+
+// Formant preservation: the pitch shifter must keep the vowel's
+// spectral envelope in place while the pitch moves. The synthetic
+// vowel (110 Hz, formants 730/1090/2440 Hz) is rendered at the
+// root, +7 and +12 semitones; the 600-900 Hz band (first formant)
+// must keep its share of the energy, and the 1400-1800 Hz band
+// must not gain it. Without formant compensation the 600-900 Hz
+// share collapses (25% -> 4% at +7, 2% at +12) and 1400-1800 Hz
+// jumps (7% -> 21% / 33%); with it the shares stay near the
+// input (28% / 34% and 5% / 6%). These thresholds fail on the
+// old shifter and pass on the new one (verified by reverting
+// the setFormantSemitones call and watching the test fail).
+void runFormantPreservationTests()
+{
+    const juce::File tempBank = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                    .getChildFile ("PhrazeTests-Formants");
+    tempBank.deleteRecursively();
+    tempBank.createDirectory();
+
+    PhrazeAudioProcessor proc;
+    auto* props = proc.getProperties();
+    const juce::String previousPath = props != nullptr ? props->getValue ("soundbankPath") : juce::String();
+    proc.getSoundbank().setSoundbankPath (tempBank);
+    proc.getSoundbank().ensureLayout();
+    writeVowelWav (tempBank.getChildFile ("samples").getChildFile ("vowel-C3.wav"));
+    proc.prepareToPlay (44100.0, 512);
+
+    // 2 s vowel rooted at C3 (60), Note mode, voice alone.
+    Phraze::Preset preset;
+    preset.name = "FormantTest";
+    preset.mode = Phraze::Mode::Note;
+    preset.sample = "samples/vowel-C3.wav";
+    preset.rootNote = 60;
+    preset.key = 0; // C
+    preset.voiceDb = 0.0f;
+    preset.dryDb = -60.0f;
+    preset.reverbDb = -60.0f;
+    preset.delayMix = 0.0f;
+    preset.formant = 0.0f;
+    proc.applyPreset (preset);
+    CHECK (proc.hasSample());
+    setMode (proc, "Note");
+
+    // Steady window 0.7-0.8 s: past the ADSR attack/decay and
+    // the shifter's latency, inside the 2 s trim.
+    const int windowSample = (int) (0.7 * 44100.0);
+    auto check = [&] (int note, const char* label) {
+        std::vector<float> audio;
+        std::vector<double> rms;
+        renderNote (proc, noteOn (note), 200, audio, rms);
+        const double low = bandEnergyShare (audio, windowSample, 600.0, 900.0);
+        const double mid = bandEnergyShare (audio, windowSample, 1400.0, 1800.0);
+        std::printf ("formants: %s (note %d) 600-900 Hz %.1f%% (expect >15), 1400-1800 Hz %.1f%% (expect <12)\n",
+                     label, note, low * 100.0, mid * 100.0);
+        CHECK (low > 0.15);
+        CHECK (mid < 0.12);
+    };
+    check (60, "root");
+    check (67, "+7 st");
+    check (72, "+12 st");
 
     if (props != nullptr)
         props->setValue ("soundbankPath", previousPath);
