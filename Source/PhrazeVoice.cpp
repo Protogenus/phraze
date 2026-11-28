@@ -28,6 +28,34 @@ struct PhrazeVoice::VoicePitchShifter
         if (sampleRate <= 0.0 || sampleRate == preparedRate)
             return;
         stretch.presetCheaper (2, (float) sampleRate);
+        // Formant-preserving pitch shift: keep the spectral
+        // envelope (the formants that make a vowel sound like
+        // that vowel) in place while the pitch moves.
+        // setFormantSemitones(0, true) means "don't shift the
+        // formants, but compensate for the pitch shift": the
+        // library re-imposes each input frame's spectral
+        // envelope on the shifted spectrum, so a chop played an
+        // octave up still sounds like the same vowel instead of
+        // a chipmunk. Measured on a synthetic vowel (110 Hz,
+        // formants 730/1090/2440 Hz): without it the 600-900 Hz
+        // band falls from 25% of the 300-3500 Hz energy to 4%
+        // (+7 st) and 2% (+12 st); with it, 28% and 34%. Pitch
+        // stays accurate (165/220 Hz vs 165/220 targets).
+        // The fundamental estimate is left on auto-detect:
+        // passing an explicit setFormantBase made the envelope
+        // estimate too smooth and the correction did nothing
+        // (output byte-identical to no compensation). reset()
+        // does not clear these members, so setting them once
+        // per prepare is enough.
+        // NOTE: the compensation re-imposes the input envelope,
+        // which also scales the overall level down by a
+        // shift- and signal-dependent factor (a +12 st sine
+        // drops to 0.38x, a vowel to 0.67x). The level is
+        // restored by the RMS-matching AGC in process() below,
+        // so notes stay even in level across the keyboard.
+        // The Formant knob's filter bank is a separate colour
+        // control, not this.
+        stretch.setFormantSemitones (0.0f, true);
         preparedRate = sampleRate;
     }
 
@@ -47,11 +75,65 @@ struct PhrazeVoice::VoicePitchShifter
     void outputSeek (const float* const* inputs, int numSamples)
     {
         stretch.outputSeek (inputs, numSamples);
+        // New note: restart the level correction at unity. It
+        // converges to the shift's gain within a few chunks.
+        agcGain = 1.0f;
     }
+
+    // Level correction for the formant compensation. The
+    // compensation preserves the envelope's SHAPE but scales
+    // the overall level down (measured: +12 st sine 0.38x, a
+    // vowel 0.67x, a soft "ooh" 0.35x). Without this, notes
+    // pitched up would sound quieter and overlapping notes
+    // would not build level. This feedforward RMS match
+    // restores the level from the actual signal (so it works
+    // for any input), is a broadband gain (so it cannot move
+    // the formants), and is smoothed so it cannot pump.
+    // Measured with it: sine/vowel/ooh all 1.02-1.14x at
+    // +7/+12/+16 st, vowel band energies unchanged.
+    float agcGain = 1.0f;
 
     void process (const float* const* inputs, int numSamples, float* const* outputs)
     {
+        if (numSamples <= 0)
+            return;
+
+        // Input RMS (both channels) before the shifter.
+        double inEnergy = 0.0;
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < numSamples; ++i)
+            {
+                const double s = inputs[c][i];
+                inEnergy += s * s;
+            }
+        const double inRms = std::sqrt (inEnergy / (2.0 * numSamples));
+
         stretch.process (inputs, numSamples, outputs, numSamples);
+
+        // Output RMS (both channels) before the gain.
+        double outEnergy = 0.0;
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < numSamples; ++i)
+            {
+                const double s = outputs[c][i];
+                outEnergy += s * s;
+            }
+        const double outRms = std::sqrt (outEnergy / (2.0 * numSamples));
+
+        if (inRms > 1e-4 && outRms > 1e-6)
+        {
+            const double target = inRms / outRms;
+            const double clamped = std::min (8.0, std::max (0.25, target));
+            // Fast attack (gain rises quickly when a pitched
+            // note starts), slow release (no pumping on dips).
+            const double coeff = clamped > agcGain ? 0.3 : 0.05;
+            agcGain = (float) (agcGain + (clamped - agcGain) * coeff);
+        }
+
+        if (agcGain != 1.0f)
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < numSamples; ++i)
+                    outputs[c][i] *= agcGain;
     }
 };
 
