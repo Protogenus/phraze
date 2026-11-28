@@ -531,6 +531,39 @@ void runPluginRenderTests()
         emptyBank.deleteRecursively();
     }
 
+    // Library: the Vocal Library list is built from the preset
+    // menu groups and the sample file list. With a preset saved
+    // in the soundbank and a sample imported, both must appear.
+    // (Re-write the sample: section 14 above deleted it to
+    // simulate moving to a machine without the soundbank.)
+    {
+        writeSineWav (tempBank.getChildFile ("samples").getChildFile ("test-C3.wav"));
+
+        Phraze::Preset libPreset;
+        libPreset.name = "LibraryTest";
+        libPreset.mode = Phraze::Mode::Chop;
+        libPreset.sample = "samples/test-C3.wav";
+        libPreset.rootNote = 60;
+        const juce::File savedFile = proc.getPresets().savePreset (libPreset, false);
+        CHECK (savedFile != juce::File());
+        proc.getPresets().rescan();
+
+        const auto groups = proc.getPresets().getMenuGroups();
+        CHECK (groups.size() == 1);
+        if (groups.size() == 1)
+        {
+            CHECK (groups[0].first == "Soundbank");
+            CHECK (groups[0].second.size() == 1);
+            if (groups[0].second.size() == 1)
+                CHECK (groups[0].second[0] == "LibraryTest");
+        }
+
+        const auto samples = proc.getSoundbank().listSampleFiles();
+        CHECK (samples.size() == 1);
+        if (samples.size() == 1)
+            CHECK (samples[0].getFileName() == "test-C3.wav");
+    }
+
     // Restore the machine's settings and clean up.
     if (props != nullptr)
     {

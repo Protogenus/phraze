@@ -93,17 +93,26 @@ Right — Utility Icon Buttons (3 square dark buttons):
 - Panel Header: small purple diamond + VOCAL LIBRARY (18 pt).
 - No dropzone and no drag-and-drop: import is via the Browse...
   button only (dark bordered button, at the bottom of the panel).
-- Sample List fills the panel:
-  - Rows, each with a music note icon on the left and a .wav
-    filename, for files the user has added. The list ships
-    empty — on first open there are no rows.
+- The panel is the full library: presets AND imported audio in
+  one list (user decision, 2026-11-28).
+  - Presets first, grouped by pack (same grouping as the header
+    preset menu): a muted section header with the pack name,
+    then one row per preset. Clicking a preset row loads it.
+    The current preset's row is highlighted.
+  - Imported samples below, under a "Samples" section header:
+    one row per file the user has added, with a music note icon
+    and the real filename. Clicking a sample row loads it as the
+    current sound.
+  - The list ships empty — on first open there are no rows.
   - The mockup shows example filenames in the list. Ignore them
     completely — they are OCR/mockup info, not content, and must
     never be added to the product in any form. Rows show only
     files the user adds, under their real filenames.
   - Selected/Active row highlighted with a glowing purple/violet
     background and border, plus an × (remove/clear) button on
-    the right.
+    the right. Removing a preset deletes the preset file (with
+    confirmation); removing a sample deletes it from the
+    soundbank (with confirmation).
 
 ### B. WAVEFORM (Top-Center Panel)
 

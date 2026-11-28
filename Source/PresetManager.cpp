@@ -139,11 +139,15 @@ juce::File PresetManager::savePreset (const Phraze::Preset& preset, bool overwri
 
 bool PresetManager::deleteCurrentPreset()
 {
-    const auto* e = getCurrentEntry();
-    if (e == nullptr)
+    return deletePresetAtIndex (currentIndex);
+}
+
+bool PresetManager::deletePresetAtIndex (int index)
+{
+    if (index < 0 || index >= (int) entries.size())
         return false;
 
-    if (! e->file.deleteFile())
+    if (! entries[(size_t) index].file.deleteFile())
         return false;
 
     rescan();
