@@ -11,7 +11,7 @@ void runWaveformTrimTests();
 void runPresetJsonTests();
 void runPluginRenderTests();
 void runPitchShiftTests();
-void runFormantPreservationTests();
+void runFormantShiftTests();
 void runGlideTests();
 void runUtf8StringTests();
 void runAutoSliceTests();
@@ -23,6 +23,7 @@ void runModulationDiagTests();
 void runPitchDetectorTests();
 void runAuditRound2Tests();
 void runPackPresetSaveTests();
+void runShiftQualityDiagTests();
 
 int main()
 {
@@ -35,7 +36,7 @@ int main()
     runPresetJsonTests();
     runPluginRenderTests();
     runPitchShiftTests();
-    runFormantPreservationTests();
+    runFormantShiftTests();
     runGlideTests();
     runAutoSliceTests();
     runFactoryPresetTests();
@@ -46,6 +47,7 @@ int main()
     runPitchDetectorTests();
     runAuditRound2Tests();
     runPackPresetSaveTests();
+    runShiftQualityDiagTests();
 
     const int failures = phrazeTestFailures();
     if (failures == 0)

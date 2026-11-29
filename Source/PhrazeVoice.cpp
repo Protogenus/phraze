@@ -1,5 +1,6 @@
 #include "PhrazeVoice.h"
 #include "signalsmith-stretch.h"
+#include <deque>
 #include <limits>
 
 // 4-point Catmull-Rom interpolation (audit C15): the voice
@@ -59,34 +60,24 @@ struct PhrazeVoice::VoicePitchShifter
         // (82% vs 54-63% of one core at 16 voices) and stays well
         // under one core.
         stretch.presetDefault (2, (float) sampleRate);
-        // Formant-preserving pitch shift: keep the spectral
-        // envelope (the formants that make a vowel sound like
-        // that vowel) in place while the pitch moves.
-        // setFormantSemitones(0, true) means "don't shift the
-        // formants, but compensate for the pitch shift": the
-        // library re-imposes each input frame's spectral
-        // envelope on the shifted spectrum, so a chop played an
-        // octave up still sounds like the same vowel instead of
-        // a chipmunk. Measured on a synthetic vowel (110 Hz,
-        // formants 730/1090/2440 Hz): without it the 600-900 Hz
-        // band falls from 25% of the 300-3500 Hz energy to 4%
-        // (+7 st) and 2% (+12 st); with it, 28% and 34%. Pitch
-        // stays accurate (165/220 Hz vs 165/220 targets).
-        // The fundamental estimate is left on auto-detect:
-        // passing an explicit setFormantBase made the envelope
-        // estimate too smooth and the correction did nothing
-        // (output byte-identical to no compensation). reset()
-        // does not clear these members, so setting them once
-        // per prepare is enough.
-        // NOTE: the compensation re-imposes the input envelope,
-        // which also scales the overall level down by a
-        // shift- and signal-dependent factor (a +12 st sine
-        // drops to 0.38x, a vowel to 0.67x). The level is
-        // restored by the RMS-matching AGC in process() below,
-        // so notes stay even in level across the keyboard.
-        // The Formant knob's filter bank is a separate colour
-        // control, not this.
-        stretch.setFormantSemitones (0.0f, true);
+        // NO formant compensation (setFormantSemitones is left
+        // at the library default: formantMultiplier 1,
+        // formantCompensation false). PR #5 turned it on
+        // (setFormantSemitones(0, true)) so a pitched vowel kept
+        // its formants, and on a synthetic steady vowel it did:
+        // the 600-900 Hz band held 28% at +7 / 34% at +12. But
+        // on real choir audio the compensation destroys the
+        // time-domain envelope — measured on Trina Choir
+        // (Tests/test_shift_quality_diag.cpp): bare shifter at
+        // +/-4 semitones keeps envCorr 0.95-0.98, with the
+        // compensation on it collapses to 0.54 (fluxCorr ~0 at
+        // +/-2, onset structure gone), while band drift stays
+        // small. The compensation re-imposes each input frame's
+        // spectral envelope, which smears real, evolving audio
+        // apart. With it off the formants shift with the pitch
+        // like a classic sampler (centroid x1.26 at +4) and the
+        // envelope survives (0.97). The Formant knob's filter
+        // bank is a separate colour control, not this.
         preparedRate = sampleRate;
     }
 
@@ -117,17 +108,47 @@ struct PhrazeVoice::VoicePitchShifter
         agcSettleSamples = seekLength();
         agcActive = false;
         agcConverged = false;
+        agcTargetMean = 0.0;
+        agcTargetCount = 0;
+        // New note: the input-RMS history belongs to the old
+        // note — clear it, or the first aligned targets would
+        // compare against the previous note's tail.
+        agcInHistory.clear();
+        agcInHistorySamples = 0;
     }
 
-    // Level correction for the formant compensation. The
-    // compensation preserves the envelope's SHAPE but scales
-    // the overall level down (measured: +12 st sine 0.38x, a
-    // vowel 0.67x, a soft "ooh" 0.35x). Without this, notes
-    // pitched up would sound quieter and overlapping notes
-    // would not build level. This feedforward RMS match
-    // restores the level from the actual signal (so it works
-    // for any input), is a broadband gain (so it cannot move
-    // the formants), and is smoothed so it cannot pump.
+    // Level correction for the shifter's own small level
+    // factor. Without formant compensation (see prepare()) the
+    // factor is near unity — measured ~0.94-0.97 at +/-4 st on
+    // real choir audio, 1.00 at 0 st — so the AGC is a safety
+    // net that keeps notes even in level across the keyboard,
+    // not a large correction. It is a broadband gain (so it
+    // cannot move the formants), and is smoothed so it cannot
+    // pump. (When the compensation was on, the factor was
+    // 0.38-0.67x and the AGC did real work; the compensation
+    // is off now because it destroyed the envelope, but the
+    // AGC stays as the safety net.)
+    // ALIGNMENT: the target compares the output chunk against
+    // the input chunk that PRODUCED it — the input fed
+    // seekLength (~0.12 s) ago, because outputSeek makes the
+    // output lag the fed input by that much. The first version
+    // compared against the chunk fed in the SAME call, which
+    // measured the input's own envelope change over 0.12 s
+    // instead of the shifter's level factor: on Trina Choir's
+    // swelling onset the early targets ran 1.18-2.59, the fast
+    // attack (0.3) yanked the gain up, and the freeze locked
+    // it 35-55% too hot (+0 frozen 1.54x, ideal 1.00; +4
+    // 2.26x, ideal 1.63; +4 @48k 2.84x with wander) — the
+    // faint distortion on the root note, plus the limiter
+    // clamping the hot signal. agcInHistory holds recent
+    // per-chunk input ENERGY values (not RMS) so the aligned
+    // window — which straddles at most two chunks, because
+    // seekLength is not a multiple of the host block size —
+    // can be combined exactly instead of picking one
+    // neighbouring chunk. (Picking one chunk biased the
+    // window ~172 samples forward at 44.1 kHz, which
+    // inflated the early targets on a rising envelope and
+    // froze the gain ~11% hot at +0 and ~26% hot at -4.)
     // Measured with it: sine/vowel/ooh all 1.02-1.14x at
     // +7/+12/+16 st, vowel band energies unchanged.
     // The correction only starts once the shifter has
@@ -153,6 +174,11 @@ struct PhrazeVoice::VoicePitchShifter
     int agcSettleSamples = 0;
     bool agcActive = false;
     bool agcConverged = false;
+    double agcTargetMean = 0.0; // running mean of the aligned targets since activation
+    int agcTargetCount = 0;
+    struct AgcHistoryEntry { double energy; int numSamples; };
+    std::deque<AgcHistoryEntry> agcInHistory;
+    int agcInHistorySamples = 0;
 
     void process (const float* const* inputs, int numSamples, float* const* outputs)
     {
@@ -181,25 +207,108 @@ struct PhrazeVoice::VoicePitchShifter
             }
         const double outRms = std::sqrt (outEnergy / (2.0 * numSamples));
 
+        // Record this chunk's input energy and trim the
+        // history to a seekLength + one-chunk window, so it
+        // always covers the take-window the aligned RMS is
+        // computed from (see below). The trim is by sample
+        // count, so it holds for any host block size (FL's
+        // variable blocks included). The 1024-entry cap is
+        // a safety net for pathological tiny chunks; at
+        // normal block sizes the window holds ~13 entries.
+        agcInHistory.push_back ({ inEnergy, numSamples });
+        agcInHistorySamples += numSamples;
+        while (! agcInHistory.empty()
+               && agcInHistorySamples - agcInHistory.front().numSamples
+                      > agcSettleSamples + numSamples)
+        {
+            agcInHistorySamples -= agcInHistory.front().numSamples;
+            agcInHistory.pop_front();
+        }
+        while (agcInHistory.size() > 1024)
+        {
+            agcInHistorySamples -= agcInHistory.front().numSamples;
+            agcInHistory.pop_front();
+        }
+
         // The AGC only runs once the shifter has settled
         // after outputSeek: during the priming fill the
         // output RMS is low, so the target would overshoot
         // and the slow release would drag the level down
-        // over ~1 s on every note.
+        // over ~1 s on every note. It also waits until the
+        // input-energy history covers a full seekLength plus
+        // one chunk, so the first target it uses is a properly
+        // aligned one (see below) — one call later, ~12 ms.
         agcSamplesSinceSeek += numSamples;
-        if (agcSamplesSinceSeek >= agcSettleSamples)
+        if (agcSamplesSinceSeek >= agcSettleSamples
+            && agcInHistorySamples >= agcSettleSamples + numSamples)
             agcActive = true;
 
-        if (agcActive && ! agcConverged && inRms > 1e-4 && outRms > 1e-6)
+        // Aligned input RMS: the energy of the fed input over
+        // the window that produced THIS output chunk — the
+        // numSamples-wide window ending seekLength samples
+        // before the end of the fed history. Walked backward
+        // from the deque end so the window is exact even
+        // though seekLength is not a multiple of the chunk
+        // size (the window straddles at most two entries;
+        // each contributes its overlapped fraction of its
+        // energy). Falls back to the current chunk if the
+        // history does not cover the window yet — the target
+        // is not used until activation anyway.
+        double alignedInRms = inRms;
         {
-            const double target = inRms / outRms;
-            const double clamped = std::min (8.0, std::max (0.25, target));
+            double alignedEnergy = 0.0;
+            int covered = 0;
+            int consumedFromEnd = 0;
+            for (auto it = agcInHistory.rbegin();
+                 it != agcInHistory.rend() && covered < numSamples; ++it)
+            {
+                const int n = it->numSamples;
+                // This entry spans distances [consumedFromEnd,
+                // consumedFromEnd + n) from the deque end; the
+                // take-window spans [seekLength, seekLength +
+                // numSamples).
+                const int overlapStart = std::max (consumedFromEnd, agcSettleSamples);
+                const int overlapEnd = std::min (consumedFromEnd + n,
+                                                 agcSettleSamples + numSamples);
+                if (overlapEnd > overlapStart)
+                {
+                    const int overlap = overlapEnd - overlapStart;
+                    alignedEnergy += it->energy * ((double) overlap / (double) n);
+                    covered += overlap;
+                }
+                consumedFromEnd += n;
+                if (consumedFromEnd >= agcSettleSamples + numSamples)
+                    break;
+            }
+            if (covered >= numSamples)
+                alignedInRms = std::sqrt (alignedEnergy / (2.0 * numSamples));
+        }
+
+        if (agcActive && ! agcConverged && alignedInRms > 1e-4 && outRms > 1e-6)
+        {
+            const double target = alignedInRms / outRms;
+            // Converge to the RUNNING MEAN of the aligned
+            // targets, not the instantaneous one. The
+            // per-chunk target jitters ~±20% as STFT frames
+            // slide past the host chunks (at +4: 0.84-1.39),
+            // so freezing on one chunk is luck-dependent:
+            // at 48 kHz it never landed within 2% and the
+            // gain wandered ±22% for the whole note, and at
+            // 44.1 kHz it locked 6-11% off the true factor.
+            // The mean is the true level factor (it is
+            // constant for a note at a fixed shift); the
+            // gain slews to it with the same fast-up /
+            // slow-down coefficients and freezes within 2%
+            // of it, deterministically.
+            ++agcTargetCount;
+            agcTargetMean += (target - agcTargetMean) / agcTargetCount;
+            const double clamped = std::min (8.0, std::max (0.25, agcTargetMean));
             const double diff = clamped - agcGain;
             // Fast initial convergence from 1.0 to the
             // shift's true gain (a few chunks). Once the
-            // gain is within 2% of the target, freeze it:
-            // the factor is constant for the note, and any
-            // further chasing only adds wander.
+            // gain is within 2% of the mean target, freeze
+            // it: the factor is constant for the note, and
+            // any further chasing only adds wander.
             const double coeff = diff > 0.0 ? 0.3 : 0.05;
             agcGain = (float) (agcGain + diff * coeff);
             if (std::abs (clamped - agcGain) < 0.02)
