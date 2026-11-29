@@ -7,7 +7,7 @@
 // only parsed here, not by every file that includes the voice.
 //
 // One stretcher per voice. It is configured for the host rate
-// (presetCheaper, stereo) and primed per note with outputSeek,
+// (presetDefault, stereo) and primed per note with outputSeek,
 // so the first output aligns with the trim start. The voice
 // streams the sample through it at the natural rate; the
 // stretcher changes only the pitch, never the duration.
@@ -28,7 +28,15 @@ struct PhrazeVoice::VoicePitchShifter
         // in prepareToPlay, and startNote prepares again.
         if (sampleRate <= 0.0 || sampleRate == preparedRate)
             return;
-        stretch.presetCheaper (2, (float) sampleRate);
+        // presetDefault (the library's larger-FFT preset), not
+        // presetCheaper: presetCheaper's smaller FFT produced a
+        // 25 Hz overlap-add ripple on shifted notes — the level
+        // pumped ~15% and harmonics breathed 10-23% at exactly
+        // the 25 Hz frame rate (see Tests/test_modulation_diag.cpp).
+        // presetDefault removes the pump; it costs ~1.4x the CPU
+        // (82% vs 54-63% of one core at 16 voices) and stays well
+        // under one core.
+        stretch.presetDefault (2, (float) sampleRate);
         // Formant-preserving pitch shift: keep the spectral
         // envelope (the formants that make a vowel sound like
         // that vowel) in place while the pitch moves.
@@ -79,6 +87,14 @@ struct PhrazeVoice::VoicePitchShifter
         // New note: restart the level correction at unity. It
         // converges to the shift's gain within a few chunks.
         agcGain = 1.0f;
+        // The AGC stays off until the shifter has settled
+        // (see process()): the first chunks after a reset are
+        // still filling, so their output RMS is low and the
+        // target would overshoot, then decay slowly back.
+        agcSamplesSinceSeek = 0;
+        agcSettleSamples = seekLength();
+        agcActive = false;
+        agcConverged = false;
     }
 
     // Level correction for the formant compensation. The
@@ -92,7 +108,29 @@ struct PhrazeVoice::VoicePitchShifter
     // the formants), and is smoothed so it cannot pump.
     // Measured with it: sine/vowel/ooh all 1.02-1.14x at
     // +7/+12/+16 st, vowel band energies unchanged.
+    // The correction only starts once the shifter has
+    // settled after a note start: measuring during the
+    // priming fill makes the target overshoot, and the slow
+    // release then drags the level down over ~1 s on every
+    // note (a 50% slow swell, visible in the modulation
+    // test as root RMS depth 0.515). Waiting out the
+    // priming length keeps the gain flat from the start.
+    // Once converged, the gain tracks only slowly and
+    // symmetrically: the per-chunk target jitters ~2% as
+    // STFT frames slide past the 512-sample chunks, and
+    // chasing that jitter with the fast attack makes the
+    // gain wander (a 5% slow drift in the modulation test).
+    // After convergence the gain is frozen: the
+    // compensation factor is a property of the shift and
+    // the sample, roughly constant for a note, so a frozen
+    // gain restores the level without wandering. (Slow
+    // tracking was tried: it let the gain creep after the
+    // target and made the fifth's depth worse, 0.078.)
     float agcGain = 1.0f;
+    int agcSamplesSinceSeek = 0;
+    int agcSettleSamples = 0;
+    bool agcActive = false;
+    bool agcConverged = false;
 
     void process (const float* const* inputs, int numSamples, float* const* outputs)
     {
@@ -121,14 +159,29 @@ struct PhrazeVoice::VoicePitchShifter
             }
         const double outRms = std::sqrt (outEnergy / (2.0 * numSamples));
 
-        if (inRms > 1e-4 && outRms > 1e-6)
+        // The AGC only runs once the shifter has settled
+        // after outputSeek: during the priming fill the
+        // output RMS is low, so the target would overshoot
+        // and the slow release would drag the level down
+        // over ~1 s on every note.
+        agcSamplesSinceSeek += numSamples;
+        if (agcSamplesSinceSeek >= agcSettleSamples)
+            agcActive = true;
+
+        if (agcActive && ! agcConverged && inRms > 1e-4 && outRms > 1e-6)
         {
             const double target = inRms / outRms;
             const double clamped = std::min (8.0, std::max (0.25, target));
-            // Fast attack (gain rises quickly when a pitched
-            // note starts), slow release (no pumping on dips).
-            const double coeff = clamped > agcGain ? 0.3 : 0.05;
-            agcGain = (float) (agcGain + (clamped - agcGain) * coeff);
+            const double diff = clamped - agcGain;
+            // Fast initial convergence from 1.0 to the
+            // shift's true gain (a few chunks). Once the
+            // gain is within 2% of the target, freeze it:
+            // the factor is constant for the note, and any
+            // further chasing only adds wander.
+            const double coeff = diff > 0.0 ? 0.3 : 0.05;
+            agcGain = (float) (agcGain + diff * coeff);
+            if (std::abs (clamped - agcGain) < 0.02)
+                agcConverged = true;
         }
 
         if (agcGain != 1.0f)
