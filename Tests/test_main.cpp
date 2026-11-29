@@ -20,6 +20,7 @@ void runKeyboardRootMarkerTests();
 void runDetuneDiagTests();
 void runFontDiagTests();
 void runModulationDiagTests();
+void runPitchDetectorTests();
 
 int main()
 {
@@ -40,6 +41,7 @@ int main()
     runDetuneDiagTests();
     runFontDiagTests();
     runModulationDiagTests();
+    runPitchDetectorTests();
 
     const int failures = phrazeTestFailures();
     if (failures == 0)

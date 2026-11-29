@@ -18,6 +18,13 @@ void runTrimMathTests()
     CHECK (SampleImporter::parseRootNoteFromFilename ("Bb2.wav") == 58);
     CHECK (SampleImporter::parseRootNoteFromFilename ("no-note.wav") == -1);
     CHECK (SampleImporter::parseRootNoteFromFilename ("C-1.wav") == 12);
+    // The note letter must follow a delimiter: a letter+digit
+    // buried inside a word is not a token, or detection would
+    // never run for files like these.
+    CHECK (SampleImporter::parseRootNoteFromFilename ("Tone220.wav") == -1);
+    CHECK (SampleImporter::parseRootNoteFromFilename ("Take1.wav") == -1);
+    CHECK (SampleImporter::parseRootNoteFromFilename ("VocalC3.wav") == -1);
+    CHECK (SampleImporter::parseRootNoteFromFilename ("Ah-C3x.wav") == -1);
 
     // Clamp: over-wide selections shrink from the end.
     {

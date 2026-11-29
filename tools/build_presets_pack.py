@@ -42,7 +42,12 @@ completely — the pack is 53 presets, not 68.
 
 Mode rule: duration <= 2.0 s -> Chop, otherwise Note.
 Root note: explicit note token in the filename (the d3-a5 range ->
-D3, the bottom of the range); otherwise C3 (60).
+D3, the bottom of the range); otherwise the HPS-detected root
+from tools/roots.json (built by tools/detect_roots.py, the
+Python twin of Source/PitchDetector.cpp); otherwise C3 (60).
+The old pack defaulted every root to C3, which is why most
+presets played the wrong note (the detune). One kept preset
+(Stock Rap, unpitched speech) has no detection and stays C3.
 Key/scale: from a clear key token in the filename
 ("_C_minor", "_B_major", "-in-d-minor"); otherwise C / Chromatic.
 Files over the 60 s import cap are skipped, never cut.
@@ -176,11 +181,30 @@ def decode_mp3_to_wav(src: Path, dst: Path):
 # ---------------- root note / key ----------------
 NOTE_SEMITONE = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
-def parse_root_note(filename: str) -> int:
-    """Bottom of a note range (d3-a5 -> D3), else default C3 (60)."""
+def parse_root_note_token(filename: str):
+    """Bottom of a note range (d3-a5 -> D3), or None."""
     m = re.search(r"\b([a-gA-G])(\d)\s*-\s*([a-gA-G])(\d)\b", filename)
     if m:
         return (int(m.group(2)) + 2) * 12 + NOTE_SEMITONE[m.group(1).upper()]
+    return None
+
+def load_detected_roots():
+    """tools/roots.json: source filename -> detected MIDI root."""
+    path = REPO / "tools" / "roots.json"
+    if not path.exists():
+        return {}
+    with open(path) as f:
+        data = json.load(f)
+    return {name: int(v["midi"]) for name, v in data.items()}
+
+def resolve_root_note(filename: str, detected: dict) -> int:
+    """Precedence: filename token > HPS-detected pitch > C3 (60).
+    Mirrors SampleImporter::loadFile (SPEC.md §5.1)."""
+    token = parse_root_note_token(filename)
+    if token is not None:
+        return token
+    if filename in detected:
+        return detected[filename]
     return 60
 
 def parse_key_scale(filename: str):
@@ -327,6 +351,7 @@ def main():
         return 1
 
     files = sorted(EXTRACT.glob("*.wav")) + sorted(EXTRACT.glob("*.mp3"))
+    detected_roots = load_detected_roots()
     rows = []
     skipped = []
     removed = []
@@ -349,7 +374,7 @@ def main():
             return 1
         title = RENAME[title]
         mode = "Chop" if dur <= 2.0 else "Note"
-        root = parse_root_note(f.name)
+        root = resolve_root_note(f.name, detected_roots)
         key, scale = parse_key_scale(f.name)
         rows.append({"src": f, "category": cat, "title": title,
                      "duration": round(dur, 2), "sampleRate": sr,
@@ -453,8 +478,10 @@ review the names, categories and modes before writing files.
   prefix is stripped, hyphens become spaces, typos are fixed
   (dril->drill, earie->eerie, acappela->acapella,
   indiant->indian), a trailing "sample" is dropped, BPM/key/
-  range tokens are kept readable. Root-note tokens are kept
-  (the d3-a5 range keeps D3 as the root).
+  range tokens are kept readable. Root notes are HPS-detected
+  from the audio (tools/roots.json); a filename note token
+  would win, but no kept file carries one, and the one
+  unpitched file (Stock Rap) falls back to C3.
 - Categories (first match wins): Vocal Ahhs (the four short solo
   "ahh" vocals), Acapellas (the Looperman acapella MP3s), Sus
   Choir (renamed from Drill Choir), Gospel Choir, Ambient

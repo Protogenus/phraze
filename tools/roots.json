@@ -1,0 +1,366 @@
+{
+  "acappela-vocal-ahh-female.wav": {
+    "freqHz": 328.2,
+    "level": 21.94,
+    "midi": 64,
+    "note": "E3",
+    "prominence": 7.15
+  },
+  "looperman-a-1051376-0016910-simple-chanting-capella-loop.mp3": {
+    "freqHz": 305.5,
+    "level": 20.02,
+    "midi": 63,
+    "note": "D#3",
+    "prominence": 11.2
+  },
+  "looperman-a-1487757-0024575-kanye-type-low-male-voice-choir-soul-vocal.mp3": {
+    "freqHz": 73.0,
+    "level": 16.09,
+    "midi": 38,
+    "note": "D1",
+    "prominence": 6.67
+  },
+  "looperman-a-1581687-0012008-pray-for-the-days-chorus-with-indiant-chant.mp3": {
+    "freqHz": 239.4,
+    "level": 19.47,
+    "midi": 58,
+    "note": "A#2",
+    "prominence": 13.76
+  },
+  "looperman-a-4409727-0024968-feel-what-i-feel.mp3": {
+    "freqHz": 468.2,
+    "level": 16.25,
+    "midi": 70,
+    "note": "A#3",
+    "prominence": 12.14
+  },
+  "looperman-l-1312598-0087302-ricobeatz-encore-choir-3-of-3-loops.wav": {
+    "freqHz": 249.5,
+    "level": 21.12,
+    "midi": 59,
+    "note": "B2",
+    "prominence": 11.42
+  },
+  "looperman-l-1564425-0097235-rasputin1963-superfattened-soul-choir.wav": {
+    "freqHz": 123.8,
+    "level": 21.49,
+    "midi": 47,
+    "note": "B1",
+    "prominence": 9.18
+  },
+  "looperman-l-1564425-0098962-rasputin1963-m-f-ooh-choir.wav": {
+    "freqHz": 73.5,
+    "level": 19.27,
+    "midi": 38,
+    "note": "D1",
+    "prominence": 3.02
+  },
+  "looperman-l-1564425-0340695-mystical-voices.wav": {
+    "freqHz": 151.9,
+    "level": 21.08,
+    "midi": 51,
+    "note": "D#2",
+    "prominence": 10.83
+  },
+  "looperman-l-1564425-0367464-soft-retro-male-oohs.wav": {
+    "freqHz": 195.0,
+    "level": 19.2,
+    "midi": 55,
+    "note": "G2",
+    "prominence": 11.79
+  },
+  "looperman-l-1994057-0340394-bright-choir.wav": {
+    "freqHz": 656.4,
+    "level": 15.07,
+    "midi": 76,
+    "note": "E4",
+    "prominence": 11.83
+  },
+  "looperman-l-1994057-0341472-lights-trap-gospel-choir.wav": {
+    "freqHz": 262.4,
+    "level": 11.79,
+    "midi": 60,
+    "note": "C3",
+    "prominence": 2.95
+  },
+  "looperman-l-1994057-0343737-atonement-church-choir.wav": {
+    "freqHz": 156.2,
+    "level": 15.7,
+    "midi": 51,
+    "note": "D#2",
+    "prominence": 9.04
+  },
+  "looperman-l-1994057-0352619-give-me-refuge-childrens-gospel-choir.wav": {
+    "freqHz": 292.7,
+    "level": 15.47,
+    "midi": 62,
+    "note": "D3",
+    "prominence": 9.91
+  },
+  "looperman-l-1994057-0354190-washed-out-church-choir.wav": {
+    "freqHz": 139.0,
+    "level": 17.79,
+    "midi": 49,
+    "note": "C#2",
+    "prominence": 11.27
+  },
+  "looperman-l-1994057-0403421-sending-me-melodic-choir.wav": {
+    "freqHz": 345.1,
+    "level": 13.14,
+    "midi": 65,
+    "note": "F3",
+    "prominence": 8.17
+  },
+  "looperman-l-1994057-0431523-cant-let-go-p2-melodic-choir.wav": {
+    "freqHz": 173.9,
+    "level": 15.09,
+    "midi": 53,
+    "note": "F2",
+    "prominence": 8.15
+  },
+  "looperman-l-2475129-0419568-hellion-emotional-ambient-choir-vocals.wav": {
+    "freqHz": 233.2,
+    "level": 19.8,
+    "midi": 58,
+    "note": "A#2",
+    "prominence": 8.49
+  },
+  "looperman-l-2560975-0398350-epic-choir-vocals-phantom-brebeats-x-lian-wolf.wav": {
+    "freqHz": 186.5,
+    "level": 21.04,
+    "midi": 54,
+    "note": "F#2",
+    "prominence": 10.28
+  },
+  "looperman-l-2560975-0399501-epic-choir-vocals-idol-brebeats-x-lian-wolf.wav": {
+    "freqHz": 163.6,
+    "level": 13.17,
+    "midi": 52,
+    "note": "E2",
+    "prominence": 7.66
+  },
+  "looperman-l-2851306-0427639-foreign-choir-melody-140bpm.wav": {
+    "freqHz": 245.8,
+    "level": 18.44,
+    "midi": 59,
+    "note": "B2",
+    "prominence": 12.72
+  },
+  "looperman-l-2851306-0428806-whacked-pt-2-choir-melody-160bpm.wav": {
+    "freqHz": 232.6,
+    "level": 20.05,
+    "midi": 58,
+    "note": "A#2",
+    "prominence": 17.15
+  },
+  "looperman-l-2851306-0428973-stack-it-up-choir-melody-150bpm.wav": {
+    "freqHz": 331.0,
+    "level": 16.94,
+    "midi": 64,
+    "note": "E3",
+    "prominence": 13.4
+  },
+  "looperman-l-2916040-0351199-drill-choir-vocal-loop-ooh.wav": {
+    "freqHz": 233.2,
+    "level": 21.19,
+    "midi": 58,
+    "note": "A#2",
+    "prominence": 9.28
+  },
+  "looperman-l-2986535-0262479-awaken-freya-female-choir.wav": {
+    "freqHz": 263.5,
+    "level": 18.54,
+    "midi": 60,
+    "note": "C3",
+    "prominence": 12.28
+  },
+  "looperman-l-3094924-0389339-female-soprano-choir.wav": {
+    "freqHz": 258.8,
+    "level": 15.82,
+    "midi": 60,
+    "note": "C3",
+    "prominence": 5.32
+  },
+  "looperman-l-3273428-0368195-earie-choir-by-rasmus-oskar.wav": {
+    "freqHz": 524.9,
+    "level": 16.06,
+    "midi": 72,
+    "note": "C4",
+    "prominence": 8.6
+  },
+  "looperman-l-3273428-0370861-cubeatz-choir-by-rasmus-oskar.wav": {
+    "freqHz": 259.7,
+    "level": 7.77,
+    "midi": 60,
+    "note": "C3",
+    "prominence": 3.78
+  },
+  "looperman-l-3273428-0372896-metro-boomin-choir-ii-rasmus-oskar.wav": {
+    "freqHz": 262.0,
+    "level": 15.79,
+    "midi": 60,
+    "note": "C3",
+    "prominence": 7.4
+  },
+  "looperman-l-3436855-0401944-fwym-145bpm-choir-loop-kanye-type-loop.wav": {
+    "freqHz": 641.4,
+    "level": 11.46,
+    "midi": 76,
+    "note": "E4",
+    "prominence": 2.62
+  },
+  "looperman-l-3453452-0427083-poison-pack-5-choir.wav": {
+    "freqHz": 88.0,
+    "level": 18.64,
+    "midi": 41,
+    "note": "F1",
+    "prominence": 7.45
+  },
+  "looperman-l-4880299-0395666-female-choir-drill.wav": {
+    "freqHz": 439.0,
+    "level": 21.34,
+    "midi": 69,
+    "note": "A3",
+    "prominence": 16.83
+  },
+  "looperman-l-4880299-0395756-choir-pad.wav": {
+    "freqHz": 108.0,
+    "level": 11.76,
+    "midi": 45,
+    "note": "A1",
+    "prominence": 7.7
+  },
+  "looperman-l-4880299-0396694-reversed-female-choir.wav": {
+    "freqHz": 439.7,
+    "level": 19.83,
+    "midi": 69,
+    "note": "A3",
+    "prominence": 16.24
+  },
+  "looperman-l-6109069-0404234-choir-in-d-minor.wav": {
+    "freqHz": 291.8,
+    "level": 18.18,
+    "midi": 62,
+    "note": "D3",
+    "prominence": 10.03
+  },
+  "looperman-l-6191577-0386355-evil-choir-loop-02.wav": {
+    "freqHz": 154.8,
+    "level": 17.2,
+    "midi": 51,
+    "note": "D#2",
+    "prominence": 5.72
+  },
+  "looperman-l-6590395-0377533-choir-of-angels.wav": {
+    "freqHz": 218.1,
+    "level": 16.79,
+    "midi": 57,
+    "note": "A2",
+    "prominence": 9.44
+  },
+  "looperman-l-6590395-0377545-choir-of-angels-3.wav": {
+    "freqHz": 219.8,
+    "level": 19.47,
+    "midi": 57,
+    "note": "A2",
+    "prominence": 13.71
+  },
+  "looperman-l-6640649-0407306-prodbyzapz-x-the-demon-choir.wav": {
+    "freqHz": 155.2,
+    "level": 11.16,
+    "midi": 51,
+    "note": "D#2",
+    "prominence": 7.3
+  },
+  "looperman-l-6640649-0408402-prodbyzapz-x-kanye-choir.wav": {
+    "freqHz": 370.6,
+    "level": 11.45,
+    "midi": 66,
+    "note": "F#3",
+    "prominence": 4.54
+  },
+  "looperman-l-6640649-0408501-prodbyzapz-x-gospel-choir-x-kanye-soulful.wav": {
+    "freqHz": 117.1,
+    "level": 15.09,
+    "midi": 46,
+    "note": "A#1",
+    "prominence": 8.26
+  },
+  "looperman-l-6640649-0417017-prodbyzapz-x-extinct-drill-choir.wav": {
+    "freqHz": 619.7,
+    "level": 14.6,
+    "midi": 75,
+    "note": "D#4",
+    "prominence": 12.38
+  },
+  "looperman-l-6640649-0417267-prodbyzapz-x-sunday-service-kanye-x-j-cole-choir.wav": {
+    "freqHz": 165.1,
+    "level": 13.14,
+    "midi": 52,
+    "note": "E2",
+    "prominence": 8.16
+  },
+  "looperman-l-6640649-0417710-prodbyzapz-x-violation-choir.wav": {
+    "freqHz": 534.4,
+    "level": 12.54,
+    "midi": 72,
+    "note": "C4",
+    "prominence": 3.26
+  },
+  "looperman-l-6676993-0423456-bulgarian-choir-loop-dont-explain.wav": {
+    "freqHz": 310.8,
+    "level": 13.39,
+    "midi": 63,
+    "note": "D#3",
+    "prominence": 9.18
+  },
+  "looperman-l-6985427-0416108-cinematic-choir-pad-its-a-movie-collection.wav": {
+    "freqHz": 97.9,
+    "level": 21.51,
+    "midi": 43,
+    "note": "G1",
+    "prominence": 7.21
+  },
+  "looperman-l-7124022-0370995-dark-drill-choir-and-pad-melody.wav": {
+    "freqHz": 138.2,
+    "level": 18.06,
+    "midi": 49,
+    "note": "C#2",
+    "prominence": 13.0
+  },
+  "looperman-l-7703444-0426326-choir-sample.wav": {
+    "freqHz": 391.5,
+    "level": 24.74,
+    "midi": 67,
+    "note": "G3",
+    "prominence": 18.4
+  },
+  "looperman-l-8024844-0411613-epic-drill-trap-choir-maseli-sample.wav": {
+    "freqHz": 155.9,
+    "level": 11.99,
+    "midi": 51,
+    "note": "D#2",
+    "prominence": 6.55
+  },
+  "looperman-l-8024844-0411614-epic-drill-trap-choir-2-maseli-sample.wav": {
+    "freqHz": 174.6,
+    "level": 12.83,
+    "midi": 53,
+    "note": "F2",
+    "prominence": 7.76
+  },
+  "nelly-style-vocal-ahh_120bpm_C_minor.wav": {
+    "freqHz": 535.0,
+    "level": 9.15,
+    "midi": 72,
+    "note": "C4",
+    "prominence": 2.37
+  },
+  "trance-female-vox-ahh.wav": {
+    "freqHz": 411.4,
+    "level": 18.79,
+    "midi": 68,
+    "note": "G#3",
+    "prominence": 8.16
+  }
+}

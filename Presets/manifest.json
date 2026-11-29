@@ -10,7 +10,7 @@
       "durationSec": 4.21,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 64,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -23,7 +23,7 @@
       "durationSec": 16.0,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 59,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -36,7 +36,7 @@
       "durationSec": 13.15,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 47,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -49,7 +49,7 @@
       "durationSec": 12.63,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 38,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -62,7 +62,7 @@
       "durationSec": 24.0,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 51,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -75,7 +75,7 @@
       "durationSec": 10.21,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 55,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -88,7 +88,7 @@
       "durationSec": 8.0,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 76,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -114,7 +114,7 @@
       "durationSec": 15.74,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 51,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -127,7 +127,7 @@
       "durationSec": 19.2,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 62,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -140,7 +140,7 @@
       "durationSec": 11.85,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 49,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -153,7 +153,7 @@
       "durationSec": 7.38,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 65,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -166,7 +166,7 @@
       "durationSec": 12.8,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 53,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -179,7 +179,7 @@
       "durationSec": 16.0,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 58,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -192,7 +192,7 @@
       "durationSec": 11.43,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 54,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -205,7 +205,7 @@
       "durationSec": 23.41,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 52,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -218,7 +218,7 @@
       "durationSec": 27.43,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 59,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -231,7 +231,7 @@
       "durationSec": 24.0,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 58,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -244,7 +244,7 @@
       "durationSec": 25.6,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 64,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -257,7 +257,7 @@
       "durationSec": 14.55,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 58,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -296,7 +296,7 @@
       "durationSec": 6.96,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 72,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -335,7 +335,7 @@
       "durationSec": 6.62,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 76,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -348,7 +348,7 @@
       "durationSec": 14.77,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 41,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -361,7 +361,7 @@
       "durationSec": 6.76,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 69,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -374,7 +374,7 @@
       "durationSec": 7.01,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 45,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -387,7 +387,7 @@
       "durationSec": 7.27,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 69,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -400,7 +400,7 @@
       "durationSec": 24.0,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 62,
       "key": "D",
       "scale": "Minor"
     },
@@ -413,7 +413,7 @@
       "durationSec": 18.29,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 51,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -426,7 +426,7 @@
       "durationSec": 27.43,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 57,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -439,7 +439,7 @@
       "durationSec": 27.43,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 57,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -452,7 +452,7 @@
       "durationSec": 13.71,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 51,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -465,7 +465,7 @@
       "durationSec": 6.4,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 66,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -478,7 +478,7 @@
       "durationSec": 10.67,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 46,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -491,7 +491,7 @@
       "durationSec": 13.71,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 75,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -504,7 +504,7 @@
       "durationSec": 12.8,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 52,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -517,7 +517,7 @@
       "durationSec": 6.91,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 72,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -530,7 +530,7 @@
       "durationSec": 13.71,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 63,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -543,7 +543,7 @@
       "durationSec": 21.33,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 43,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -556,7 +556,7 @@
       "durationSec": 13.33,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 49,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -569,7 +569,7 @@
       "durationSec": 8.73,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 67,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -582,7 +582,7 @@
       "durationSec": 13.71,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 51,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -595,7 +595,7 @@
       "durationSec": 13.71,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 53,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -608,7 +608,7 @@
       "durationSec": 0.71,
       "sampleRate": 44100,
       "mode": "Chop",
-      "rootNote": 60,
+      "rootNote": 72,
       "key": "C",
       "scale": "Minor"
     },
@@ -621,7 +621,7 @@
       "durationSec": 0.62,
       "sampleRate": 44100,
       "mode": "Chop",
-      "rootNote": 60,
+      "rootNote": 68,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -634,7 +634,7 @@
       "durationSec": 8.07,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 63,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -647,7 +647,7 @@
       "durationSec": 25.31,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 38,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -660,7 +660,7 @@
       "durationSec": 26.2,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 58,
       "key": "C",
       "scale": "Chromatic"
     },
@@ -686,7 +686,7 @@
       "durationSec": 49.55,
       "sampleRate": 44100,
       "mode": "Note",
-      "rootNote": 60,
+      "rootNote": 70,
       "key": "C",
       "scale": "Chromatic"
     }

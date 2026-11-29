@@ -86,6 +86,7 @@ target_sources (PHRAZE PRIVATE
     Source/FormantFilter.cpp
     Source/PhrazeVoice.cpp
     Source/SliceDetector.cpp
+    Source/PitchDetector.cpp
 )
 
 target_compile_definitions (PHRAZE PRIVATE
@@ -141,6 +142,7 @@ add_executable (PhrazeTests
     Tests/test_detune_diag.cpp
     Tests/test_font_diag.cpp
     Tests/test_modulation_diag.cpp
+    Tests/test_pitch_detector.cpp
     Tests/test_harness.h
 )
 
