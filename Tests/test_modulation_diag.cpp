@@ -353,7 +353,9 @@ void runModulationDiagTests()
     preset.reverbDb = -60.0f;
     preset.delayMix = 0.0f;
     preset.formant = 0.0f;
+    preset.slicesEnabled = false; // lazy slicing would map keys to 0.5 s slices, not the whole trim — this test measures the trim, not the slices
     proc.applyPreset (preset);
+    CHECK (proc.waitForSampleLoad());
     CHECK (proc.hasSample());
 
     // Sustained portion: 0.30-0.95 s (past the 80 ms attack and
@@ -406,6 +408,7 @@ void runModulationDiagTests()
     {
         preset.mode = Phraze::Mode::Note;
         proc.applyPreset (preset);
+        CHECK (proc.waitForSampleLoad());
         juce::MidiBuffer sixteen;
         for (int n = 0; n < 16; ++n)
             sixteen.addEvent (juce::MidiMessage::noteOn (1, 48 + n, 0.9f), 0);

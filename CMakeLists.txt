@@ -78,7 +78,7 @@ target_sources (PHRAZE PRIVATE
     Source/PhrazeLookAndFeel.cpp
     Source/PhrazeKeyboard.cpp
     Source/WaveformDisplay.cpp
-    Source/ScaleLock.cpp
+    Source/PhrazeSettings.cpp
     Source/PresetManager.cpp
     Source/SoundbankManager.cpp
     Source/SampleImporter.cpp
@@ -143,6 +143,7 @@ add_executable (PhrazeTests
     Tests/test_font_diag.cpp
     Tests/test_modulation_diag.cpp
     Tests/test_pitch_detector.cpp
+    Tests/test_audit_round2.cpp
     Tests/test_harness.h
 )
 

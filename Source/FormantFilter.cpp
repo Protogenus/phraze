@@ -38,12 +38,29 @@ void FormantFilter::setFormant (float formant)
     if (! prepared)
         return;
 
-    const int step = juce::jlimit (0, numSteps - 1,
-                                   (int) std::llround ((formantValue + 1.0f) / 0.05f));
+    const int targetStep = juce::jlimit (0, numSteps - 1,
+                                         (int) std::llround ((formantValue + 1.0f) / 0.05f));
+
+    // Smooth the grid step and skip unchanged steps (audit B9).
+    // Jumping the step on a knob move zippered, and reassigning
+    // all six coefficient pointers on every voice every block
+    // was wasted work when nothing had changed. The step moves
+    // at most one grid step (0.05) per call toward the target —
+    // a full -1..+1 sweep takes ~40 blocks (~0.5 s), so a knob
+    // turn glides instead of zippering. The first call snaps
+    // straight to the target (currentStep < 0).
+    if (currentStep < 0)
+        currentStep = targetStep;
+    else if (targetStep > currentStep)
+        ++currentStep;
+    else if (targetStep < currentStep)
+        --currentStep;
+    else
+        return;
 
     for (int ch = 0; ch < 2; ++ch)
         for (int band = 0; band < numBands; ++band)
-            filters[ch][band].coefficients = coefficients[step][band];
+            filters[ch][band].coefficients = coefficients[currentStep][band];
 }
 
 float FormantFilter::processSample (float input, int channel)

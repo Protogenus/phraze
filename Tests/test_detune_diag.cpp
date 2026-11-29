@@ -188,6 +188,7 @@ void runDetuneDiagTests()
     preset.delayMix = 0.0f;
     preset.formant = 0.0f;
     proc.applyPreset (preset);
+    CHECK (proc.waitForSampleLoad());
     CHECK (proc.hasSample());
 
     // Reference: the input vowel itself, rendered at the root is the

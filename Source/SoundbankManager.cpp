@@ -1,4 +1,5 @@
 #include "SoundbankManager.h"
+#include "PhrazeSettings.h"
 
 SoundbankManager::SoundbankManager (juce::PropertiesFile* props)
     : properties (props)
@@ -16,9 +17,41 @@ SoundbankManager::SoundbankManager (juce::PropertiesFile* props)
 
 juce::File SoundbankManager::defaultSoundbankPath() const
 {
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+    // v1 default: Documents/PHRAZE/Soundbank. A roaming-profile
+    // folder (userApplicationDataDirectory) is a bad home for a
+    // user's sample library — it roams with the profile, is
+    // hidden from the user, and is wiped by profile resets.
+    // Migration: a soundbank already living under the old AppData
+    // location keeps working. The old location wins only when it
+    // actually has content (presets, samples or packs) — an empty
+    // directory left behind by an earlier run must not win over
+    // the new default, or the first run after this change would
+    // orphan the old library by creating an empty Documents
+    // folder and then preferring it. The stored soundbankPath
+    // setting (when present) wins over both.
+    const auto documents = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
         .getChildFile ("PHRAZE")
         .getChildFile ("Soundbank");
+    const auto legacy = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+        .getChildFile ("PHRAZE")
+        .getChildFile ("Soundbank");
+
+    auto hasContent = [] (const juce::File& dir)
+    {
+        if (! dir.isDirectory())
+            return false;
+        if (! dir.getChildFile ("presets").findChildFiles (juce::File::findFiles, false, "*.json").isEmpty())
+            return true;
+        if (! dir.getChildFile ("samples").findChildFiles (juce::File::findFiles, false).isEmpty())
+            return true;
+        if (! dir.getChildFile ("expansions").findChildFiles (juce::File::findDirectories, false).isEmpty())
+            return true;
+        return false;
+    };
+
+    if (hasContent (legacy))
+        return legacy;
+    return documents;
 }
 
 juce::File SoundbankManager::getSoundbankPath() const
@@ -29,11 +62,10 @@ juce::File SoundbankManager::getSoundbankPath() const
 void SoundbankManager::setSoundbankPath (const juce::File& path)
 {
     soundbankPath = path;
-    if (properties != nullptr)
+    PhrazeSettings::write ([path] (juce::PropertiesFile* props)
     {
-        properties->setValue ("soundbankPath", path.getFullPathName());
-        properties->saveIfNeeded();
-    }
+        props->setValue ("soundbankPath", path.getFullPathName());
+    });
     ensureLayout();
 }
 
@@ -87,9 +119,12 @@ std::vector<juce::File> SoundbankManager::listPresetFiles() const
         }
     }
 
+    // Preset names sort case-insensitively: a case-sensitive
+    // sort puts "Zebra" before "apple", which reads as broken in
+    // the library list.
     std::sort (files.begin(), files.end(),
                [] (const juce::File& a, const juce::File& b)
-               { return a.getFileName() < b.getFileName(); });
+               { return a.getFileName().compareIgnoreCase (b.getFileName()) < 0; });
     return files;
 }
 
@@ -105,7 +140,7 @@ std::vector<juce::File> SoundbankManager::listSampleFiles() const
 
     std::sort (files.begin(), files.end(),
                [] (const juce::File& a, const juce::File& b)
-               { return a.getFileName() < b.getFileName(); });
+               { return a.getFileName().compareIgnoreCase (b.getFileName()) < 0; });
     return files;
 }
 
@@ -115,10 +150,32 @@ juce::File SoundbankManager::resolveSample (const juce::String& relativePath,
     if (relativePath.isEmpty())
         return {};
 
-    // Absolute path (portable installs may store one).
+    // Preset JSON is data — including pack files the user imports
+    // — so a crafted "sample" path must not escape the soundbank.
+    // Reject any ".." segment (a path that climbs out of its
+    // folder) and any absolute path that is not inside the
+    // soundbank. A ".." inside a plain filename (e.g. "a..b.wav")
+    // is fine — only a whole ".." segment is rejected.
+    auto hasDotDotSegment = [] (const juce::String& path)
+    {
+        for (const auto& part : juce::StringArray::fromTokens (path, "/\\", ""))
+            if (part == "..")
+                return true;
+        return false;
+    };
+    if (hasDotDotSegment (relativePath))
+        return {};
+
+    // Absolute path: honoured only when it is inside the
+    // soundbank (portable installs may store one). Anything else
+    // is refused, not resolved.
     const juce::File asGiven (relativePath);
-    if (juce::File::isAbsolutePath (relativePath) && asGiven.existsAsFile())
-        return asGiven;
+    if (juce::File::isAbsolutePath (relativePath))
+    {
+        if (asGiven.isAChildOf (soundbankPath) && asGiven.existsAsFile())
+            return asGiven;
+        return {};
+    }
 
     // Relative to the soundbank root.
     juce::File candidate = soundbankPath.getChildFile (relativePath);
@@ -159,26 +216,54 @@ juce::String SoundbankManager::getPackNameForPresetFile (const juce::File& prese
 }
 
 juce::File SoundbankManager::writeSampleWav (const juce::String& fileName,
-                                             const juce::AudioBuffer<float>& buffer,
+                                             const std::shared_ptr<const juce::AudioBuffer<float>>& buffer,
                                              double sampleRate)
 {
     ensureLayout();
-    juce::File dest = getSamplesFolder().getChildFile (fileName);
+    if (buffer == nullptr)
+        return {};
+    const juce::File dest = getSamplesFolder().getChildFile (fileName);
+
+    // Write to a temp file first, then rename: a failed or
+    // interrupted write never leaves a truncated WAV at the
+    // destination, and FileOutputStream on POSIX opens an
+    // existing file for append instead of truncating it, so
+    // writing in place could corrupt a file that already exists.
+    // The write result is checked — a full disk or a failed
+    // flush used to be silently reported as success.
+    const juce::File temp = dest.getSiblingFile (fileName + ".tmp");
+    temp.deleteFile();
 
     juce::WavAudioFormat wavFormat;
-    std::unique_ptr<juce::FileOutputStream> stream (dest.createOutputStream());
+    std::unique_ptr<juce::OutputStream> stream (temp.createOutputStream());
     if (stream == nullptr)
         return {};
 
+    // The new overload takes the stream by unique_ptr reference
+    // and takes ownership of it (the writer deletes it); if it
+    // returns nullptr the stream stays owned here.
     std::unique_ptr<juce::AudioFormatWriter> writer (
-        wavFormat.createWriterFor (stream.get(), sampleRate,
-                                   (unsigned int) buffer.getNumChannels(),
-                                   24, {}, 0));
+        wavFormat.createWriterFor (stream, juce::AudioFormatWriterOptions()
+            .withSampleRate (sampleRate)
+            .withNumChannels ((unsigned int) buffer->getNumChannels())
+            .withBitsPerSample (24)));
     if (writer == nullptr)
+    {
+        temp.deleteFile();
         return {};
+    }
 
-    stream.release(); // the writer owns the stream now
-    writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples());
+    if (! writer->writeFromAudioSampleBuffer (*buffer, 0, buffer->getNumSamples()))
+    {
+        temp.deleteFile();
+        return {};
+    }
+    writer.reset(); // flush + close before the rename
+    if (! temp.moveFileTo (dest))
+    {
+        temp.deleteFile();
+        return {};
+    }
     return dest;
 }
 

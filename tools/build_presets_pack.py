@@ -221,7 +221,7 @@ KEY_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 def preset_json(title, mode, sample_rel, root, key, scale):
     attack, release = (2.0, 120.0) if mode == "Chop" else (80.0, 500.0)
     return {
-        "version": 1,
+        "version": 2,
         "name": title,
         "mode": mode,
         "sample": sample_rel,

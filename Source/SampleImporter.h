@@ -38,7 +38,12 @@ public:
     {
         bool ok = false;
         juce::String error; // human-readable, shown to the user
-        juce::AudioBuffer<float> buffer;
+        // Shared, not by value (audit B14): the buffer is up to
+        // ~23 MB, and the old by-value buffer was copied on every
+        // hand-off (loadFile -> beginImport -> pendingImport ->
+        // TrimView -> startPreview). The struct itself is now
+        // cheap to copy; the audio lives in one shared buffer.
+        std::shared_ptr<const juce::AudioBuffer<float>> buffer;
         double sourceSampleRate = 44100.0;
         double lengthSec = 0.0;
         int rootNote = 60;

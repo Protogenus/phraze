@@ -1,6 +1,8 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <array>
+#include <cstdint>
 #include "ScaleLock.h"
 
 // PhrazeKeyboard — the full-width bottom piano keyboard.
@@ -28,12 +30,14 @@ public:
     using MidiCallback = std::function<void (const juce::MidiMessage&)>;
 
     PhrazeKeyboard();
+    ~PhrazeKeyboard() override;
 
     void setMidiCallback (MidiCallback callback) { onMidi = std::move (callback); }
 
     // The notes currently sounding (from the processor), for the
-    // purple illumination.
-    void setActiveNotes (const std::set<int>& notes);
+    // purple illumination. A 128-bit mask (audit B12): the old
+    // std::set allocated on every timer tick just to compare.
+    void setActiveNotes (const std::array<std::uint64_t, 2>& mask);
 
     // Key (0-11) and Scale Lock, for the scale greying.
     void setKeyAndScale (int key, ScaleLock::Scale scale);
@@ -76,7 +80,13 @@ private:
     void noteOff (int midiNote);
 
     MidiCallback onMidi;
-    std::set<int> activeNotes;
+    std::array<std::uint64_t, 2> activeNotesMask {};
+    bool isNoteActive (int midiNote) const
+    {
+        if (midiNote < 0 || midiNote > 127)
+            return false;
+        return (activeNotesMask[(size_t) (midiNote / 64)] >> (midiNote % 64)) & 1u;
+    }
     int currentKey = 0;
     ScaleLock::Scale currentScale = ScaleLock::Scale::Chromatic;
     int rootNote = 60; // C3 — the default sample root

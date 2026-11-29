@@ -19,6 +19,16 @@ struct VoiceSettings
     std::atomic<float> formant { 0.0f };
     std::atomic<int> mode { 0 }; // 0 Chop, 1 Chord, 2 Note
     std::atomic<int> rootNote { 60 };
+    // Glide source (audit C17): the shift the last note played
+    // at, tracked at processor level, not per voice. Per-voice
+    // tracking was unreliable polyphonically (a new note on a
+    // fresh voice had no previous shift, so Glide did nothing)
+    // and went stale after a sample swap. The voice reads it
+    // and atomically replaces it with its own target at note
+    // start (an exchange, so two notes starting in the same
+    // block chain correctly). Reset on a sound swap.
+    std::atomic<double> lastShift { 0.0 };
+    std::atomic<bool> hasLastShift { false };
 };
 
 // PhrazeSound — one imported sample, shared by every voice.
@@ -126,13 +136,22 @@ private:
 //    Note 10 s) and by the trim end, whichever comes first.
 //    Both caps are in output samples, so the played length is
 //    the trim length regardless of pitch.
-//  - Glide: on a reused voice, the pitch shift slews from the
-//    previous note's shift (semitones) to the new note's shift
-//    over glideMs.
+//  - Glide: the pitch shift slews from the previous note's
+//    shift (semitones) to the new note's shift over glideMs.
+//    The previous shift is tracked at processor level
+//    (VoiceSettings::lastShift, audit C17), so Glide works on
+//    any voice, not just a reused one.
 //  - Formant: when formantEnabled, the pitch-shifted output
 //    passes through the formant filter bank; the dry synth's
 //    voices have it off, so the Mix Dry slider blends the raw
 //    sample.
+//  - Steal crossfade (audit C16): when JUCE steals this voice
+//    for a new note it cuts the old note dead, which clicks.
+//    The new note crossfades from the stolen note's last
+//    output sample over 3 ms instead.
+//  - Quick release (audit A3): the Chop/Chord choke fades the
+//    voice out over 4 ms via startQuickRelease() instead of
+//    cutting it dead.
 class PhrazeVoice : public juce::SynthesiserVoice
 {
 public:
@@ -149,6 +168,18 @@ public:
     void renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
                           int startSample, int numSamples) override;
     void setCurrentPlaybackSampleRate (double newRate) override;
+
+    // 4-point Catmull-Rom interpolation (audit C15), exposed
+    // for the audit tests: the voice resamples the source to
+    // the host rate through this helper, and the test checks
+    // its imaging against the true sine value.
+    static float catmullRomSample (const float* data, int index, int lastIndex, float frac) noexcept;
+
+    // Fast 4 ms release for the Chop/Chord choke (audit A3).
+    // The voice fades out and finishes itself when the
+    // envelope ends; the ADSR release is restored on the next
+    // startNote via updateAdsr().
+    void startQuickRelease();
 
     // Playback position for the editor's waveform display: the
     // fraction of the FULL sample played (0.0-1.0), or -1 when
@@ -203,9 +234,21 @@ private:
     double sourcePosition = 0.0; // in source samples
     // Pitch shift in semitones, slewed by glide.
     double currentShift = 0.0;
-    double lastShift = 0.0;      // shift this voice last played at
-    bool hasLastShift = false;   // lastShift is valid (0.0 is a real shift)
     int samplesPlayed = 0;       // output samples since note on
+    // Steal crossfade (audit C16): the last output sample of
+    // the stolen note, and how many samples of crossfade from
+    // it remain. Set in startNote when the voice was stolen.
+    float lastOutputL = 0.0f, lastOutputR = 0.0f;
+    int stealCrossfadeRemaining = 0;
+    int stealCrossfadeTotal = 0;
+    // The stolen note's last output, frozen at the steal — the
+    // crossfade blends from this fixed value (audit C16).
+    float stealFromL = 0.0f, stealFromR = 0.0f;
+    bool wasStolen = false; // the previous note was cut by a steal
+    // Blocks rendered while idle since the voice stopped. The
+    // steal crossfade only applies when the steal happened in
+    // the immediately preceding block (audit C16).
+    int blocksSinceStop = 0;
     // Trim start (source samples) at note-on. The trim can move
     // while a note is held (waveform handles), so the stop point
     // is recomputed each block from the CURRENT trim end and

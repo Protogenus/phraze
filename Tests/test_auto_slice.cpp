@@ -286,6 +286,7 @@ juce::String setupSlicedBank (PhrazeAudioProcessor& proc,
     preset.delayMix = 0.0f;
     preset.formant = 0.0f;
     proc.applyPreset (preset);
+    CHECK (proc.waitForSampleLoad());
     CHECK (proc.hasSample());
     return previousPath;
 }
@@ -567,6 +568,7 @@ void testLazySliceOnSelect ()
     // right after selection.
     proc.setLazySliceTestDelayMs (200);
     proc.loadPresetAtIndex (indexA);
+    CHECK (proc.waitForSampleLoad());
     CHECK (proc.isLazySlicing());
     CHECK (proc.getStatusMessage() == "Slicing...");
     proc.setLazySliceTestDelayMs (0);
@@ -632,8 +634,10 @@ void testLazySliceStaleness ()
     // preset is selected: the first result must be discarded.
     proc.setLazySliceTestDelayMs (400);
     proc.loadPresetAtIndex (indexA);
+    CHECK (proc.waitForSampleLoad());
     CHECK (proc.isLazySlicing());
     proc.loadPresetAtIndex (indexB);
+    CHECK (proc.waitForSampleLoad());
     CHECK (proc.isLazySlicing());
     proc.setLazySliceTestDelayMs (0);
 
@@ -668,6 +672,7 @@ void testLazySliceDisabled ()
     (void) indexA; (void) indexB; (void) indexPre;
 
     proc.loadPresetAtIndex (indexOff);
+    CHECK (proc.waitForSampleLoad());
     CHECK (! proc.isLazySlicing());
     CHECK (proc.getStatusMessage() == "Ready");
     juce::Thread::sleep (100);
@@ -690,6 +695,7 @@ void testLazySliceAlreadySliced ()
     (void) indexA; (void) indexB; (void) indexOff;
 
     proc.loadPresetAtIndex (indexPre);
+    CHECK (proc.waitForSampleLoad());
     CHECK (! proc.isLazySlicing());
     const auto slices = proc.getActiveSlices();
     CHECK (slices.size() == 3);
@@ -716,6 +722,7 @@ void testLazySliceIndicator ()
 
     proc.setLazySliceTestDelayMs (2000);
     proc.loadPresetAtIndex (indexA);
+    CHECK (proc.waitForSampleLoad());
     CHECK (proc.isLazySlicing());
     CHECK (proc.getStatusMessage() == "Slicing...");
 
@@ -789,6 +796,7 @@ void testLazySliceToggleOffMidDetection ()
 
     proc.setLazySliceTestDelayMs (200);
     proc.loadPresetAtIndex (indexA);
+    CHECK (proc.waitForSampleLoad());
     CHECK (proc.isLazySlicing());
     CHECK (proc.getStatusMessage() == "Slicing...");
 

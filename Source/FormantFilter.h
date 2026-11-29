@@ -47,4 +47,10 @@ private:
     float crossfade = 0.0f; // 0 = dry, 1 = fully shifted formants
     double sampleRate = 44100.0;
     bool prepared = false;
+    // The grid step the coefficients are currently set to
+    // (-1 = not set yet; the first setFormant snaps to the
+    // target). setFormant moves at most one step per call
+    // toward the target (audit B9: no zipper, no redundant
+    // pointer swaps when the step is unchanged).
+    int currentStep = -1;
 };

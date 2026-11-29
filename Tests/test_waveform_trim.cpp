@@ -106,8 +106,10 @@ void runWaveformTrimTests()
     preset.reverbDb = -60.0f; // reverb return off (no tail to wait for)
     preset.delayMix = 0.0f;   // delay return off
     preset.formant = 0.0f;    // formant filter bypassed
+    preset.slicesEnabled = false; // lazy slicing would map keys to 0.5 s slices, not the whole trim — this test measures the trim, not the slices
     preset.glideMs = 0.0f;
     proc.applyPreset (preset);
+    CHECK (proc.waitForSampleLoad());
 
     CHECK (proc.hasSample());
     CHECK_NEAR (proc.getTrimStartSec(), 1.0, 1e-9);
@@ -194,6 +196,7 @@ void runWaveformTrimTests()
     // 6. Moving the trim while a note is held takes effect
     // without re-loading: the voice stops at the NEW end.
     proc.applyPreset (preset); // back to [1.0, 2.0], Chop
+    CHECK (proc.waitForSampleLoad());
     processOneBlock (proc, noteOn (60));
     for (int i = 0; i < 20; ++i)
         processOneBlock (proc, {});
@@ -217,6 +220,7 @@ void runWaveformTrimTests()
     // be measured from that saved start, not the current trim
     // start — otherwise it jumps when the start moves.
     proc.applyPreset (preset); // back to [1.0, 2.0], Chop
+    CHECK (proc.waitForSampleLoad());
     processOneBlock (proc, noteOn (60));
     for (int i = 0; i < 42; ++i)
         processOneBlock (proc, {});
@@ -253,8 +257,10 @@ void runWaveformTrimTests()
         p2.reverbDb = -60.0f;
         p2.delayMix = 0.0f;
         p2.formant = 0.0f;
+        p2.slicesEnabled = false; // lazy slicing would map keys to 0.5 s slices, not the whole trim — this test measures the trim, not the slices
         p2.glideMs = 0.0f;
         proc.applyPreset (p2);
+        CHECK (proc.waitForSampleLoad());
         CHECK_NEAR (proc.getTrimEndSec(), 0.5, 1e-9);
 
         // Play to 0.488 s (42 blocks) — inside the shifter's
