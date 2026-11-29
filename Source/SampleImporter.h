@@ -26,8 +26,11 @@
 //    covers the start), so a chop cut mid-waveform does not
 //    click — the fades are live, not baked into the stored file.
 //  - Root note comes from the filename (e.g. Ah-C3.wav -> C3),
+//    otherwise from pitch detection on the audio (SPEC.md §5.1),
 //    otherwise the root-note picker, default C3 (MIDI 60).
-//    Pitch is NEVER guessed from audio analysis in v1.
+//    Precedence: filename token > detected pitch > C3. Detection
+//    runs at import time on the message thread — never on the
+//    audio thread.
 class SampleImporter
 {
 public:
@@ -40,6 +43,7 @@ public:
         double lengthSec = 0.0;
         int rootNote = 60;
         bool rootNoteFromFilename = false;
+        bool rootNoteFromDetection = false;
         bool needsTrim = false; // true when the file is longer than 2 s
     };
 

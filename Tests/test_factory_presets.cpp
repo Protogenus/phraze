@@ -251,6 +251,75 @@ static void checkFactoryPackOnDisk()
         CHECK (titles.count ("Nordic Siren Choir") == 1);
     }
 
+    // Roots: every preset's rootNote must match the HPS
+    // detection mapping in tools/roots.json (built by
+    // tools/detect_roots.py, the Python twin of
+    // Source/PitchDetector.cpp). A source file with no entry
+    // (unpitched material, e.g. Stock Rap) falls back to C3.
+    // This is what fixes the detune: the old pack defaulted
+    // every root to C3.
+    {
+        juce::File rootsFile;
+        {
+            juce::File dir = juce::File::getCurrentWorkingDirectory();
+            for (int i = 0; i < 6 && dir != juce::File(); ++i)
+            {
+                const juce::File candidate = dir.getChildFile ("tools")
+                                                .getChildFile ("roots.json");
+                if (candidate.existsAsFile()) { rootsFile = candidate; break; }
+                dir = dir.getParentDirectory();
+            }
+        }
+        if (! rootsFile.existsAsFile())
+        {
+            std::printf ("factory presets: tools/roots.json not found — root check skipped\n");
+        }
+        else
+        {
+            const juce::var roots = juce::JSON::parse (rootsFile);
+            CHECK (roots.isObject());
+            auto* rootsObj = roots.getDynamicObject();
+            CHECK (rootsObj != nullptr);
+            int changed = 0, mapped = 0, fallback = 0;
+            juce::String fallbackTitle;
+            for (const auto& entry : *arr)
+            {
+                auto* e = entry.getDynamicObject();
+                CHECK (e != nullptr);
+                const juce::String source = e->getProperty ("sourceFile").toString();
+                const int rootNote = (int) e->getProperty ("rootNote");
+                const juce::var mappedVar = rootsObj->getProperty (juce::Identifier (source));
+                if (mappedVar.isObject())
+                {
+                    ++mapped;
+                    const int expected = (int) mappedVar.getDynamicObject()->getProperty ("midi");
+                    CHECK (rootNote == expected);
+                }
+                else
+                {
+                    // No detection (unpitched material) -> C3 fallback.
+                    ++fallback;
+                    fallbackTitle = e->getProperty ("title").toString();
+                    CHECK (rootNote == 60);
+                }
+                if (rootNote != 60)
+                    ++changed;
+            }
+            // 52 of 53 have a detected root; the one without is
+            // Stock Rap (unpitched speech) on the C3 fallback.
+            // 47 roots differ from C3 in value (five presets
+            // genuinely detect as C3).
+            std::printf ("factory presets: %d of %d roots differ from C3, "
+                         "%d detected, %d fallback (%s)\n",
+                         changed, (int) arr->size(), mapped, fallback,
+                         fallbackTitle.toRawUTF8());
+            CHECK (mapped == 52);
+            CHECK (fallback == 1);
+            CHECK (fallbackTitle == "Stock Rap");
+            CHECK (changed == 47);
+        }
+    }
+
     // End-to-end: load two real pack presets (one Note, one Chop)
     // through the manager (so the current entry is set and the
     // sample resolves relative to the preset file), apply them, and

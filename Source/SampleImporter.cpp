@@ -1,4 +1,5 @@
 #include "SampleImporter.h"
+#include "PitchDetector.h"
 #include <regex>
 
 static juce::AudioFormatManager& formatManager()
@@ -26,8 +27,13 @@ int SampleImporter::parseRootNoteFromFilename (const juce::String& filename)
 
     // Note token: letter A-G, optional accidental (#, s = sharp,
     // b = flat), octave digit. Take the LAST match in the stem,
-    // so "Ah-C3" gives C3, not the A in "Ah".
-    static const std::regex notePattern (R"(([A-Ga-g])([#sSb]?)(-?\d))");
+    // so "Ah-C3" gives C3, not the A in "Ah". The letter must
+    // start the stem or follow a delimiter (space, -, _, .),
+    // and the octave digit must end the stem or be followed by
+    // a delimiter — otherwise a word like "Tone220" would be
+    // misread as E2 and "Take1" as E1, and detection would
+    // never run for those files.
+    static const std::regex notePattern (R"((?:^|[^A-Za-z0-9])([A-Ga-g])([#sSb]?)(-?\d)(?![A-Za-z0-9]))");
     std::smatch match;
     std::string::const_iterator searchStart = stem.cbegin();
     int foundMidi = -1;
@@ -203,7 +209,20 @@ SampleImporter::LoadResult SampleImporter::loadFile (const juce::File& file)
     }
     else
     {
-        result.rootNote = 60; // C3 default
+        // No note token: detect the pitch from the audio.
+        // Unpitched material (speech, noise) returns no
+        // detection and falls back to C3 as before.
+        const Phraze::DetectedPitch detected =
+            Phraze::PitchDetector::detectRootNote (result.buffer, result.sourceSampleRate);
+        if (detected.found)
+        {
+            result.rootNote = detected.midiNote;
+            result.rootNoteFromDetection = true;
+        }
+        else
+        {
+            result.rootNote = 60; // C3 default
+        }
     }
 
     result.needsTrim = result.lengthSec > 2.0;
