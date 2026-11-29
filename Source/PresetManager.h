@@ -49,8 +49,11 @@ public:
 
     // Save a preset to the top-level presets/ folder. When
     // `overwriteCurrent` is true and a preset is selected, its file
-    // is replaced instead. Returns the file written, or an empty
-    // File on failure.
+    // is replaced instead — except a pack preset, which is never
+    // overwritten in place: the copy goes to presets/ with its
+    // sample path rewritten to be relative to the soundbank root,
+    // so the copy still finds its sample. Returns the file
+    // written, or an empty File on failure.
     juce::File savePreset (const Phraze::Preset& preset, bool overwriteCurrent);
 
     // Delete the current preset file. Returns false when there is

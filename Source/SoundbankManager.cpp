@@ -144,6 +144,30 @@ std::vector<juce::File> SoundbankManager::listSampleFiles() const
     return files;
 }
 
+std::vector<juce::File> SoundbankManager::listExpansionSampleFiles() const
+{
+    std::vector<juce::File> files;
+    const auto expansions = getExpansionsFolder();
+    if (! expansions.isDirectory())
+        return files;
+
+    for (const auto& pack : expansions.findChildFiles (juce::File::findDirectories, false))
+    {
+        const auto samples = pack.getChildFile ("samples");
+        if (! samples.isDirectory())
+            continue;
+
+        for (const auto& ext : { "*.wav", "*.aif", "*.aiff", "*.flac" })
+            for (const auto& f : samples.findChildFiles (juce::File::findFiles, false, ext))
+                files.push_back (f);
+    }
+
+    std::sort (files.begin(), files.end(),
+               [] (const juce::File& a, const juce::File& b)
+               { return a.getFileName().compareIgnoreCase (b.getFileName()) < 0; });
+    return files;
+}
+
 juce::File SoundbankManager::resolveSample (const juce::String& relativePath,
                                             const juce::File& presetFile) const
 {
@@ -194,9 +218,17 @@ juce::File SoundbankManager::resolveSample (const juce::String& relativePath,
     if (candidate.existsAsFile())
         return candidate;
 
-    // Last resort: same filename anywhere in the soundbank.
+    // Last resort: same filename anywhere in the soundbank —
+    // the top-level samples/ folder first, then every pack's
+    // samples/ folder. A top-level copy of a pack preset, made
+    // before the redirect rewrite in PresetManager::savePreset,
+    // still carries the pack's short sample path, and this is
+    // what finds its sample again.
     const juce::String name = juce::File (relativePath).getFileName();
     for (const auto& f : listSampleFiles())
+        if (f.getFileName() == name)
+            return f;
+    for (const auto& f : listExpansionSampleFiles())
         if (f.getFileName() == name)
             return f;
 
