@@ -526,37 +526,54 @@ namespace
                      label, c.envCorr, c.fluxCorr, c.fluxRatio, c.bandDrift, c.rmsRatio, flatness);
     }
 
-    // Replay the AGC update rule over the targets the voice's AGC
-    // actually sees. The voice pairs the FED input chunk with the
-    // OUTPUT chunk of the same process() call — but outputSeek
-    // makes the output lag the fed input by seekLength (5292
-    // samples), so the target is RMS(input[5292 + k*512]) /
-    // RMS(output[k*512]), i.e. the input's own envelope change
-    // over 0.12 s times the comp factor. The AGC activates at
-    // call k=10 (cumulative 5632 >= 5292). Returns {gain, freeze
-    // call (-1 = never froze in the simulated calls)}.
+    // Replay the AGC update rule over the targets the FIXED
+    // voice's AGC sees. The output chunk at position k*512 is
+    // compared against the input chunk at the SAME position —
+    // the input fed seekLength ago, which produced this output
+    // — i.e. the true per-chunk level factor of the shifter.
+    // (The old rule compared against the input fed in the same
+    // call, seekLength ahead of the output, which measured the
+    // input's own envelope change over 0.12 s instead of the
+    // level factor, and froze 35-55% too hot: +0 1.54x, +4
+    // 2.26x. The old rule's simulation is gone with the bug;
+    // this one replays the aligned rule the product now uses.)
+    // The AGC activates at call k=10 (cumulative 5632 >= 5292
+    // = seekLength). Returns {gain, freeze call (-1 = never
+    // froze in the simulated calls)}.
+    // Replay the AGC update rule on mono mixes to predict the
+    // frozen gain. The rule mirrors the product exactly:
+    // target = aligned inRms/outRms (same chunk position),
+    // converge to the RUNNING MEAN of the targets (the
+    // per-chunk target jitters ~±20%, so the product freezes
+    // on the mean, not one chunk), 0.3 up / 0.05 down, freeze
+    // within 2% of the mean. Activation at k=10 (~0.12 s,
+    // the seekLength settle). If it never freezes in 80
+    // calls, the returned gain is the value at call 80.
     std::pair<double, int> simulateAgcGain (const std::vector<float>& input,
                                             const std::vector<float>& rawRender)
     {
         double gain = 1.0;
+        double mean = 0.0;
+        int count = 0;
         int freezeCall = -1;
         for (int k = 10; k < 80; ++k)
         {
-            const int fedStart = 5292 + k * 512;
-            const int outStart = k * 512;
-            if (fedStart + 512 > (int) std::min (rawRender.size(), input.size())
-                || outStart + 512 > (int) rawRender.size())
+            const int start = k * 512;
+            if (start + 512 > (int) std::min (rawRender.size(), input.size()))
                 break;
             double ei = 0.0, eo = 0.0;
             for (int i = 0; i < 512; ++i)
             {
-                ei += (double) input[(size_t) (fedStart + i)] * input[(size_t) (fedStart + i)];
-                eo += (double) rawRender[(size_t) (outStart + i)] * rawRender[(size_t) (outStart + i)];
+                ei += (double) input[(size_t) (start + i)] * input[(size_t) (start + i)];
+                eo += (double) rawRender[(size_t) (start + i)] * rawRender[(size_t) (start + i)];
             }
-            const double target = std::min (8.0, std::max (0.25, std::sqrt (ei / std::max (1e-12, eo))));
-            const double diff = target - gain;
+            const double target = std::sqrt (ei / std::max (1e-12, eo));
+            ++count;
+            mean += (target - mean) / count;
+            const double clamped = std::min (8.0, std::max (0.25, mean));
+            const double diff = clamped - gain;
             gain += diff * (diff > 0.0 ? 0.3 : 0.05);
-            if (std::abs (target - gain) < 0.02)
+            if (std::abs (clamped - gain) < 0.02)
             {
                 freezeCall = k;
                 break;
@@ -673,7 +690,16 @@ void runShiftQualityDiagTests()
         CHECK (seg.rms > 0.005);
         char label[32];
         std::snprintf (label, sizeof (label), "voice %+d st", shift);
-        printRow (label, compareSegs (seg, zeroSeg), seg.flatness);
+        const Comparison cmp = compareSegs (seg, zeroSeg);
+        printRow (label, cmp, seg.flatness);
+        // The fix: with the formant compensation OFF the voice
+        // keeps the envelope at small shifts (measured 0.97 at
+        // +4, 0.95-0.98 bare-shifter; the comp-ON voice scored
+        // 0.54 at +4 and 0.61 at +2 — the bug this test guards
+        // against coming back). The reference is the +0 voice
+        // render, so ADSR/level differences cancel.
+        if (shift == -4 || shift == -2 || shift == 2 || shift == 4)
+            CHECK (cmp.envCorr > 0.90);
     }
 
     // ---- 2. Round-trip at 0: raw stretcher +0 (comp on/off) vs input ----
@@ -705,12 +731,15 @@ void runShiftQualityDiagTests()
                      vAtt.rms / std::max (1e-9, inAtt.rms),
                      bestLagCorr (rawZeroComp, inputMono, kSampleRate, 0.0, 0.5),
                      pearson (rAtt.env, inAtt.env));
-        // The AGC's target series at +0 and +4 (comp ON): per
-        // 512-sample chunk inRms/outRms from activation (sample
-        // 5292 = seekLength) onward. If the early targets spike,
-        // the asymmetric slew (0.3 up / 0.05 down) + freeze-on-
-        // proximity locks the gain too high — that is the AGC
-        // overshoot mechanism, measured directly.
+        // The AGC's target series at +0 (comp OFF, aligned):
+        // per 512-sample chunk inRms/outRms at the SAME
+        // position from activation (sample 5292 = seekLength)
+        // onward. These are the targets the FIXED AGC sees
+        // (input fed seekLength ago vs the output it produced).
+        // At +0 they are ~1.00 — no level factor to correct —
+        // so the frozen gain must come out ~1.00. (The old,
+        // misaligned rule compared the input fed in the same
+        // call, 0.12 s ahead of the output, and froze 1.54x.)
         auto printTargets = [&] (const std::vector<float>& rawRender, const char* label) {
             std::printf ("shift-quality: AGC targets %s (inRms/outRms per 512 chunk from 0.12 s):", label);
             double mn = 1e9, mx = 0.0, mean = 0.0;
@@ -733,19 +762,16 @@ void runShiftQualityDiagTests()
             }
             std::printf (" ... mean %.2f min %.2f max %.2f (n=%d)\n", mean / std::max (1, n), mn, mx, n);
         };
-        printTargets (rawZeroComp, "+0 comp ON");
+        printTargets (rawZeroNoComp, "+0 comp OFF");
         // Gain trajectory at +0: per-50 ms envelope ratio
-        // voice/raw over the first 1.0 s. The targets above are
-        // exactly 1.00 from 0.12 s on, so the AGC should have
-        // stayed at 1.0 — yet the voice +0 render is 1.107x the
-        // input (implied gain ~1.54 if the ADSR factor is 0.72).
-        // This shows WHEN the extra gain appears: a flat 1.107
-        // from the start means the ADSR factor is not 0.72 (or
-        // the gain froze before 0.12 s); a ramp in the first
-        // 0.2 s is the ADSR attack/decay shape.
+        // voice/raw (comp OFF) over the first 1.0 s. The ratio
+        // should be a flat ~0.72 (the ADSR factor: sustain 0.8
+        // x velocity 0.9) from the start — the AGC freezes at
+        // ~1.00, so it adds nothing. A ramp in the first 0.2 s
+        // would be the ADSR attack/decay shape.
         {
             const SegStats v0 = analyseSegment (voiceZero, kSampleRate, 0.0, 1.0);
-            const SegStats r0 = analyseSegment (rawZeroComp, kSampleRate, 0.0, 1.0);
+            const SegStats r0 = analyseSegment (rawZeroNoComp, kSampleRate, 0.0, 1.0);
             std::printf ("shift-quality: voice/raw +0 env ratio per 50 ms (first 1.0 s):");
             for (size_t i = 0; i < v0.env.size() && i < r0.env.size(); ++i)
                 std::printf (" %.2f", r0.env[i] > 1e-6 ? v0.env[i] / r0.env[i] : 0.0);
@@ -753,22 +779,22 @@ void runShiftQualityDiagTests()
         }
     }
     {
-        // Voice +0 vs raw +0 comp ON: same comp, difference is the
-        // AGC + ADSR + voice plumbing.
-        const SegStats rawSeg = analyseSegment (rawZeroComp, kSampleRate, kWinFromSec, kWinToSec);
-        printRow ("voice +0 vs raw +0 comp ON", compareSegs (zeroSeg, rawSeg), zeroSeg.flatness);
-        // AGC simulation at +0: the misaligned targets predict
-        // the frozen gain; compare with the measured implied gain
-        // (voice/raw rms ratio / 0.72 ADSR factor).
-        const auto sim0 = simulateAgcGain (inputMono, rawZeroComp);
+        // Voice +0 vs raw +0 comp OFF: same (no) comp, so the
+        // only differences are the AGC + ADSR + voice plumbing.
+        const SegStats rawSeg = analyseSegment (rawZeroNoComp, kSampleRate, kWinFromSec, kWinToSec);
+        printRow ("voice +0 vs raw +0 comp OFF", compareSegs (zeroSeg, rawSeg), zeroSeg.flatness);
+        // AGC simulation at +0 (aligned rule): the predicted
+        // frozen gain vs the measured implied gain (voice/raw
+        // rms ratio / 0.72 ADSR factor). Both must be ~1.00:
+        // at 0 shift the shifter has no level factor, so a
+        // correct AGC freezes at unity. (The misaligned rule
+        // froze 1.54x here — the faint root distortion.)
+        const auto sim0 = simulateAgcGain (inputMono, rawZeroNoComp);
+        const double implied0 = (zeroSeg.rms / std::max (1e-9, rawSeg.rms)) / 0.72;
         std::printf ("shift-quality: AGC simulation +0: predicted frozen gain %.3f (froze at call %d), measured implied gain %.3f\n",
-                     sim0.first, sim0.second, (zeroSeg.rms / std::max (1e-9, rawSeg.rms)) / 0.72);
-        // The simulation replays the AGC rule over the misaligned
-        // targets and predicts the frozen gain (measured 1.538,
-        // predicted 1.477): agreement locks in the mechanism —
-        // the AGC measures the input's envelope slope over the
-        // 0.12 s seek, not the comp factor.
-        CHECK (std::abs (sim0.first - (zeroSeg.rms / std::max (1e-9, rawSeg.rms)) / 0.72) < 0.5);
+                     sim0.first, sim0.second, implied0);
+        CHECK (std::abs (sim0.first - implied0) < 0.5);
+        CHECK (implied0 > 0.95 && implied0 < 1.10);
     }
 
     // ---- 3. Formant-comp ablation at +/-2, +/-4 (raw stretcher) ----
@@ -789,9 +815,11 @@ void runShiftQualityDiagTests()
             // The bare shifter (comp OFF) preserves the envelope
             // at +/-4 (measured 0.970 / 0.955): this guards the
             // shifter itself. The comp-ON envelope collapse
-            // (0.535 / 0.696) is printed, not asserted — it is
-            // the bug this diagnostic documents, and asserting
-            // it would bake the bug in.
+            // (0.535 / 0.696) is printed, not asserted — the
+            // product runs comp OFF now (it destroyed the
+            // envelope on real choir audio), and this ablation
+            // is the record of why. Asserting the collapse
+            // would bake the old bug in.
             if (std::string (tag) == "comp OFF")
                 CHECK (compareSegs (seg, inputSeg).envCorr > 0.90);
         }
@@ -811,16 +839,20 @@ void runShiftQualityDiagTests()
                      cIn, cP4, cP4 / cIn, cP4o, cP4o / cIn, cM4, cM4 / cIn, cM4o, cM4o / cIn);
     }
 
-    // ---- 4. AGC inference at +/-4: voice (AGC on) vs raw comp ON ----
-    // Per-window RMS ratio voice/raw ~= 0.72 (ADSR sustain 0.8 x
-    // velocity 0.9) x agcGain. Mean ratio / 0.72 = the frozen gain;
-    // wander of the ratio = AGC instability. Also cross-check the
-    // comp's own level factor: raw comp ON / raw comp OFF RMS.
-    // The AGC target series at +4 (see the lambda in section 2):
-    // per-chunk inRms/outRms from activation onward.
+    // ---- 4. AGC inference at +/-4: voice (AGC on) vs raw comp OFF ----
+    // The product runs comp OFF now, so the voice must be
+    // compared against the raw comp-OFF render (same comp
+    // state): per-window RMS ratio voice/raw ~= 0.72 (ADSR
+    // sustain 0.8 x velocity 0.9) x agcGain. Mean ratio / 0.72
+    // = the frozen gain; wander of the ratio = AGC
+    // instability. (The old version compared against raw comp
+    // ON and measured the misaligned freeze: +4 2.26x, -4
+    // 1.39x. With the aligned AGC the frozen gain must be
+    // ~1.03-1.06 at +/-4 — the shifter's own level factor
+    // there is 0.94-0.97.)
     {
-        const auto& rawPlus4 = rawComp[8];
-        std::printf ("shift-quality: AGC targets +4 comp ON (inRms/outRms per 512 chunk from 0.12 s):");
+        const auto& rawPlus4 = rawNoComp[8];
+        std::printf ("shift-quality: AGC targets +4 comp OFF (inRms/outRms per 512 chunk from 0.12 s):");
         double mn = 1e9, mx = 0.0, mean = 0.0;
         int n = 0;
         for (int c = 0; c < 30; ++c)
@@ -841,11 +873,11 @@ void runShiftQualityDiagTests()
         }
         std::printf (" ... mean %.2f min %.2f max %.2f (n=%d)\n", mean / std::max (1, n), mn, mx, n);
     }
-    std::printf ("shift-quality: --- 4. AGC: voice vs raw comp ON (same comp) ---\n");
+    std::printf ("shift-quality: --- 4. AGC: voice vs raw comp OFF (same comp) ---\n");
     for (int shift : { -4, 4 })
     {
         const SegStats vSeg = analyseSegment (voiceRenders[(size_t) (shift + 4)], kSampleRate, kWinFromSec, kWinToSec);
-        const SegStats rSeg = analyseSegment (rawComp[(size_t) (shift + 4)], kSampleRate, kWinFromSec, kWinToSec);
+        const SegStats rSeg = analyseSegment (rawNoComp[(size_t) (shift + 4)], kSampleRate, kWinFromSec, kWinToSec);
         const SegStats rNoSeg = analyseSegment (rawNoComp[(size_t) (shift + 4)], kSampleRate, kWinFromSec, kWinToSec);
         std::vector<double> ratio;
         for (size_t i = 0; i < vSeg.env.size() && i < rSeg.env.size(); ++i)
@@ -861,17 +893,22 @@ void runShiftQualityDiagTests()
             maxDev = std::max (maxDev, std::abs (r - mean) / mean);
         }
         const double wander = ratio.empty() ? 0.0 : std::sqrt (var / (double) ratio.size()) / mean;
+        const double impliedGain = mean / 0.72;
         std::printf ("shift-quality: AGC %+d st: voice/raw env ratio mean %.3f -> implied frozen agcGain %.3f "
                      "(0.72 = ADSR only), wander (std/mean) %.3f, max dev %.3f; comp level factor (raw compON/compOFF rms) %.3f; "
                      "voice-vs-raw envCorr %.3f fluxCorr %.3f bandDrift %.3f\n",
-                     shift, mean, mean / 0.72, wander, maxDev,
-                     rSeg.rms / std::max (1e-9, rNoSeg.rms),
+                     shift, mean, impliedGain, wander, maxDev,
+                     analyseSegment (rawComp[(size_t) (shift + 4)], kSampleRate, kWinFromSec, kWinToSec).rms / std::max (1e-9, rNoSeg.rms),
                      pearson (vSeg.env, rSeg.env), pearson (vSeg.flux, rSeg.flux),
                      [&] { double d = 0.0; for (size_t b = 0; b < 5; ++b) d += std::abs (vSeg.bandShares[b] - rSeg.bandShares[b]); return d / 5.0; }());
-        const auto sim = simulateAgcGain (inputMono, rawComp[(size_t) (shift + 4)]);
+        const auto sim = simulateAgcGain (inputMono, rawNoComp[(size_t) (shift + 4)]);
         std::printf ("shift-quality:   AGC simulation %+d st: predicted frozen gain %.3f (froze at call %d), measured implied gain %.3f\n",
-                     shift, sim.first, sim.second, mean / 0.72);
-        CHECK (std::abs (sim.first - mean / 0.72) < 0.5);
+                     shift, sim.first, sim.second, impliedGain);
+        CHECK (std::abs (sim.first - impliedGain) < 0.5);
+        // The aligned AGC freezes at the shifter's own level
+        // factor (~1.03-1.06 at +/-4): a direct guard against
+        // the old 2.26x / 1.39x freeze coming back.
+        CHECK (impliedGain > 0.95 && impliedGain < 1.15);
     }
 
     // ---- 5. Variable block sizes (FL Studio) ----
@@ -889,10 +926,11 @@ void runShiftQualityDiagTests()
         char label[40];
         std::snprintf (label, sizeof (label), "voice %+d st VAR blocks", shift);
         printRow (label, compareSegs (seg, zeroSeg), seg.flatness);
-        // Implied frozen gain for this block pattern (vs raw comp ON).
+        // Implied frozen gain for this block pattern (vs raw comp OFF —
+        // the product runs comp OFF now).
         const SegStats rSeg = (shift == 0)
-            ? analyseSegment (rawZeroComp, kSampleRate, kWinFromSec, kWinToSec)
-            : analyseSegment (rawComp[(size_t) (shift + 4)], kSampleRate, kWinFromSec, kWinToSec);
+            ? analyseSegment (rawZeroNoComp, kSampleRate, kWinFromSec, kWinToSec)
+            : analyseSegment (rawNoComp[(size_t) (shift + 4)], kSampleRate, kWinFromSec, kWinToSec);
         std::vector<double> ratio;
         for (size_t i = 0; i < seg.env.size() && i < rSeg.env.size(); ++i)
             if (rSeg.env[i] > 1e-6)
@@ -951,6 +989,19 @@ void runShiftQualityDiagTests()
                     render.push_back (0.5f * (block.getSample (0, i) + block.getSample (1, i)));
                 produced += chunk;
             }
+            // End the note and drain, or it keeps sounding
+            // (Note mode sustains) into the next shift's
+            // render — that is what made the +4 @48k render
+            // read ~29% hot with a wandering ratio: it
+            // contained the +0 note's sustain underneath.
+            juce::MidiBuffer off;
+            off.addEvent (juce::MidiMessage::noteOff (1, kRootNote + shift, 0.0f), 0);
+            for (int b = 0; b < 60; ++b)
+            {
+                juce::AudioBuffer<float> block (2, 512);
+                block.clear();
+                proc48.processBlock (block, b == 0 ? off : emptyMidi);
+            }
         }
         if (shift == 4)
             render48Plus4 = render;
@@ -964,14 +1015,16 @@ void runShiftQualityDiagTests()
                          bestLagCorr (render, input48, 48000.0, kWinFromSec, kWinToSec));
     }
     {
-        const std::vector<float> raw48 = renderRawShifter (inputBuf, kSampleRate, 48000.0, 4.0, true);
+        const std::vector<float> raw48 = renderRawShifter (inputBuf, kSampleRate, 48000.0, 4.0, false);
         const SegStats seg = analyseSegment (raw48, 48000.0, kWinFromSec, kWinToSec);
         CHECK (seg.rms > 0.005);
-        printRow ("raw +4 st comp ON @48k", compareSegs (seg, input48Seg), seg.flatness);
-        // AGC inference at 48 kHz: voice +4 vs raw +4 env ratio.
-        // The voice +4 @48k flux was much worse than @44.1k — if
-        // the ratio wanders here (gain never freezing), the AGC
-        // is amplitude-modulating the output at 48 kHz.
+        printRow ("raw +4 st comp OFF @48k", compareSegs (seg, input48Seg), seg.flatness);
+        // AGC inference at 48 kHz: voice +4 vs raw +4 (comp OFF).
+        // The voice +4 @48k flux was much worse than @44.1k
+        // before the AGC fix — if the ratio wanders here (gain
+        // never freezing), the AGC is amplitude-modulating the
+        // output at 48 kHz. With the aligned AGC the implied
+        // gain must be ~1.03, as at 44.1 kHz.
         const SegStats v48Seg = analyseSegment (render48Plus4, 48000.0, kWinFromSec, kWinToSec);
         std::vector<double> ratio;
         for (size_t i = 0; i < v48Seg.env.size() && i < seg.env.size(); ++i)
@@ -986,9 +1039,11 @@ void runShiftQualityDiagTests()
             var += (r - mean) * (r - mean);
             maxDev = std::max (maxDev, std::abs (r - mean) / mean);
         }
-        std::printf ("shift-quality: AGC +4 st @48k: voice/raw env ratio mean %.3f -> implied frozen agcGain %.3f, wander %.3f, max dev %.3f (44.1k: gain 2.261, wander 0.000)\n",
-                     mean, mean / 0.72,
-                     ratio.empty() ? 0.0 : std::sqrt (var / (double) ratio.size()) / mean, maxDev);
+        const double implied48 = mean / 0.72;
+        const double wander48 = ratio.empty() ? 0.0 : std::sqrt (var / (double) ratio.size()) / mean;
+        std::printf ("shift-quality: AGC +4 st @48k: voice/raw env ratio mean %.3f -> implied frozen agcGain %.3f, wander %.3f, max dev %.3f (44.1k: gain ~1.03, wander ~0.00)\n",
+                     mean, implied48, wander48, maxDev);
+        CHECK (implied48 > 0.95 && implied48 < 1.20);
     }
     proc48.releaseResources();
 

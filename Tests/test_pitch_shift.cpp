@@ -330,18 +330,29 @@ void runPitchShiftTests()
     tempBank.deleteRecursively();
 }
 
-// Formant preservation: the pitch shifter must keep the vowel's
-// spectral envelope in place while the pitch moves. The synthetic
-// vowel (110 Hz, formants 730/1090/2440 Hz) is rendered at the
-// root, +7 and +12 semitones; the 600-900 Hz band (first formant)
-// must keep its share of the energy, and the 1400-1800 Hz band
-// must not gain it. Without formant compensation the 600-900 Hz
-// share collapses (25% -> 4% at +7, 2% at +12) and 1400-1800 Hz
-// jumps (7% -> 21% / 33%); with it the shares stay near the
-// input (28% / 34% and 5% / 6%). These thresholds fail on the
-// old shifter and pass on the new one (verified by reverting
-// the setFormantSemitones call and watching the test fail).
-void runFormantPreservationTests()
+// Formants shift WITH the pitch (no formant compensation):
+// the pitch shifter moves the whole spectrum, formants
+// included, like a classic sampler. The synthetic vowel
+// (110 Hz, formants 730/1090/2440 Hz) is rendered at the
+// root, +7 and +12 semitones; the 600-900 Hz band (first
+// formant) must LOSE share as the pitch rises (the formant
+// moves up out of the band) and the 1400-1800 Hz band must
+// GAIN share (the formant moves up into it). Measured
+// without compensation: 600-900 Hz 25% -> 4% (+7) / 2%
+// (+12); 1400-1800 Hz 7% -> 21% (+7) / 33% (+12). The old
+// version of this test asserted the opposite (compensation
+// holding the shares near the input: 28% / 34% and 5% /
+// 6%). The compensation was removed because on real choir
+// audio it destroyed the time-domain envelope (bare shifter
+// envCorr 0.95-0.98 at +/-4, comp ON 0.54 — see
+// Tests/test_shift_quality_diag.cpp). Pitch accuracy is
+// asserted too: the fundamental must track the shift
+// (110 -> ~165 / 220 Hz). The envelope preservation itself
+// is asserted in the diag test on real choir audio, where
+// the envelope actually varies; a steady synthetic vowel
+// has a flat envelope, so an envCorr there would be
+// meaningless.
+void runFormantShiftTests()
 {
     const juce::File tempBank = juce::File::getSpecialLocation (juce::File::tempDirectory)
                                     .getChildFile ("PhrazeTests-Formants");
@@ -377,20 +388,75 @@ void runFormantPreservationTests()
     // Steady window 0.7-0.8 s: past the ADSR attack/decay and
     // the shifter's latency, inside the 2 s trim.
     const int windowSample = (int) (0.7 * 44100.0);
-    auto check = [&] (int note, const char* label) {
+    double rootLow = 0.0, rootMid = 0.0;
+    auto check = [&] (int note, const char* label, double expectFreq) {
         std::vector<float> audio;
         std::vector<double> rms;
         renderNote (proc, noteOn (note), 200, audio, rms);
         const double low = bandEnergyShare (audio, windowSample, 600.0, 900.0);
         const double mid = bandEnergyShare (audio, windowSample, 1400.0, 1800.0);
-        std::printf ("formants: %s (note %d) 600-900 Hz %.1f%% (expect >15), 1400-1800 Hz %.1f%% (expect <12)\n",
-                     label, note, low * 100.0, mid * 100.0);
-        CHECK (low > 0.15);
-        CHECK (mid < 0.12);
+        // Pitch via autocorrelation of the steady window:
+        // the fundamental period is the first strong peak.
+        // (Zero-crossing counting is meaningless on a
+        // harmonic stack — it returned 2640 Hz for the 110 Hz
+        // root, the top harmonic's crossings, not f0. And the
+        // project's HPS PitchDetector locks onto the octave
+        // here: the formant boosts the 2nd-5th harmonics so
+        // the 220 Hz candidate out-scores 110 Hz. Autocorr
+        // measures the period directly and is unaffected by
+        // either.) Lags cover 80-300 Hz; the smallest lag
+        // whose correlation is within 15% of the max is the
+        // period (a multiple of the period correlates too).
+        auto autocorrFreq = [] (const std::vector<float>& audio, int fromSample, double sampleRate) {
+            const int N = 4096;
+            double mean = 0.0;
+            for (int i = 0; i < N; ++i) mean += audio[(size_t) (fromSample + i)];
+            mean /= N;
+            const int minLag = (int) (sampleRate / 300.0);
+            const int maxLag = (int) (sampleRate / 80.0);
+            std::vector<double> corr ((size_t) (maxLag + 1), 0.0);
+            double maxCorr = 0.0;
+            for (int lag = minLag; lag <= maxLag; ++lag)
+            {
+                double c = 0.0;
+                for (int i = 0; i < N - lag; ++i)
+                    c += (audio[(size_t) (fromSample + i)] - mean)
+                       * (audio[(size_t) (fromSample + i + lag)] - mean);
+                corr[(size_t) lag] = c / (N - lag);
+                maxCorr = juce::jmax (maxCorr, corr[(size_t) lag]);
+            }
+            for (int lag = minLag; lag <= maxLag; ++lag)
+                if (corr[(size_t) lag] > 0.85 * maxCorr)
+                    return sampleRate / lag;
+            return 0.0;
+        };
+        const double freq = autocorrFreq (audio, windowSample, 44100.0);
+        std::printf ("formants: %s (note %d) 600-900 Hz %.1f%%, 1400-1800 Hz %.1f%%, f0 %.1f Hz (expect %.0f)\n",
+                     label, note, low * 100.0, mid * 100.0, freq, expectFreq);
+        // Pitch must track the shift.
+        CHECK (freq > expectFreq - 30.0 && freq < expectFreq + 30.0);
+        if (note == 60)
+        {
+            // Anchor: the unshifted vowel's shape.
+            rootLow = low;
+            rootMid = mid;
+            CHECK (low > 0.15);
+            CHECK (mid < 0.12);
+        }
+        else
+        {
+            // Formants move WITH the pitch: the low band loses
+            // share (its formant moved up out of it) and the
+            // mid band gains share (a formant moved up into
+            // it). Both moves are large (low 25% -> 4%/2%,
+            // mid 7% -> 21%/33%), so a 5-point margin is wide.
+            CHECK (low < rootLow - 0.05);
+            CHECK (mid > rootMid + 0.05);
+        }
     };
-    check (60, "root");
-    check (67, "+7 st");
-    check (72, "+12 st");
+    check (60, "root", 110.0);
+    check (67, "+7 st", 164.8);
+    check (72, "+12 st", 220.0);
 
     if (props != nullptr)
         props->setValue ("soundbankPath", previousPath);
