@@ -216,9 +216,11 @@ SampleImporter::LoadResult SampleImporter::loadFile (const juce::File& file)
     {
         // No note token: detect the pitch from the audio.
         // Unpitched material (speech, noise) returns no
-        // detection and falls back to C3 as before.
+        // detection and falls back to C3 as before. The
+        // buffer is a shared_ptr after the audit (B14); the
+        // detector takes a plain reference, so dereference it.
         const Phraze::DetectedPitch detected =
-            Phraze::PitchDetector::detectRootNote (result.buffer, result.sourceSampleRate);
+            Phraze::PitchDetector::detectRootNote (*result.buffer, result.sourceSampleRate);
         if (detected.found)
         {
             result.rootNote = detected.midiNote;
