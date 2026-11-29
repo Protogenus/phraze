@@ -97,7 +97,7 @@ namespace Phraze
         juce::String sample;
 
         int rootNote = 60; // MIDI note the sample was recorded at (C3)
-        float tune = 0.0f; // semitones, -12..+12
+        float tune = 0.0f; // cents, -1200..+1200 (preset version 2; version 1 stored semitones)
 
         float attackMs = 2.0f;
         float releaseMs = 120.0f;
@@ -157,7 +157,7 @@ namespace Phraze
         juce::var toVar() const
         {
             auto* obj = new juce::DynamicObject();
-            obj->setProperty ("version", 1);
+            obj->setProperty ("version", 2);
             obj->setProperty ("name", name);
             obj->setProperty ("mode", modeToString (mode));
             obj->setProperty ("sample", sample);
@@ -244,6 +244,12 @@ namespace Phraze
             out.sample      = propertyOr (obj, "sample", "").toString();
             out.rootNote    = (int) propertyOr (obj, "rootNote", 60);
             out.tune        = (float) propertyOr (obj, "tune", 0.0);
+            // Preset version 1 stored tune in whole semitones;
+            // version 2 stores cents. Migrate old files so a
+            // saved +2 st still sounds +2 st (200 cents). Files
+            // with no version field are treated as version 1.
+            if ((int) propertyOr (obj, "version", 1) < 2)
+                out.tune *= 100.0f;
             out.attackMs    = (float) propertyOr (obj, "attackMs", 2.0);
             out.releaseMs   = (float) propertyOr (obj, "releaseMs", 120.0);
             out.gainDb      = (float) propertyOr (obj, "gainDb", 0.0);

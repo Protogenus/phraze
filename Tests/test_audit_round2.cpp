@@ -795,6 +795,57 @@ namespace
     }
 }
 
+    // Tune is now cents (user decision, 2026-11-28): the
+    // parameter spans -1200..+1200 in 1-cent steps, and the
+    // voice shifts by tune/100 semitones. +100 cents must
+    // sound exactly a semitone up, +50 exactly a quarter tone.
+    void testTuneInCents (PhrazeAudioProcessor& proc)
+    {
+        auto* tuneParam = dynamic_cast<juce::AudioParameterFloat*> (proc.apvts.getParameter ("tune"));
+        CHECK (tuneParam != nullptr);
+        if (tuneParam == nullptr)
+            return;
+        CHECK_NEAR (tuneParam->range.start, -1200.0, 1e-6);
+        CHECK_NEAR (tuneParam->range.end, 1200.0, 1e-6);
+        CHECK_NEAR (tuneParam->range.interval, 1.0, 1e-6);
+        CHECK (tuneParam->getLabel() == "cents");
+        CHECK_NEAR (tuneParam->get(), 0.0, 1e-6); // a fresh processor sits at its default
+        tuneParam->setValueNotifyingHost (tuneParam->getNormalisableRange().convertTo0to1 (100.0f));
+        CHECK (tuneParam->getCurrentValueAsText().contains ("cents"));
+
+        auto preset = makePreset ("samples/sine-440.wav", 60, Phraze::Mode::Note);
+        proc.applyPreset (preset);
+        CHECK (proc.waitForSampleLoad());
+
+        auto renderFreq = [&proc, tuneParam] (float tuneCents)
+        {
+            tuneParam->setValueNotifyingHost (tuneParam->getNormalisableRange().convertTo0to1 (tuneCents));
+            std::vector<float> audio;
+            for (int b = 0; b < 60; ++b)
+            {
+                auto block = processBlock (proc, b == 0 ? noteOn (60) : juce::MidiBuffer());
+                const float* data = block.getReadPointer (0);
+                audio.insert (audio.end(), data, data + 512);
+            }
+            const double freq = estimateFreq (audio, 8820, 26460, 44100.0);
+            processBlock (proc, noteOff (60));
+            for (int i = 0; i < 50; ++i)
+                processBlock (proc, {});
+            return freq;
+        };
+
+        const double f0 = renderFreq (0.0f);
+        const double fPlus50 = renderFreq (50.0f);
+        const double fPlus100 = renderFreq (100.0f);
+        const double fMinus100 = renderFreq (-100.0f);
+        std::printf ("tune cents: 0 -> %.1f Hz (expect 440), +50 -> %.1f (expect 452.9), +100 -> %.1f (expect 466.2), -100 -> %.1f (expect 415.3)\n",
+                     f0, fPlus50, fPlus100, fMinus100);
+        CHECK_NEAR (f0, 440.0, 6.0);
+        CHECK_NEAR (fPlus50, 452.9, 6.0);
+        CHECK_NEAR (fPlus100, 466.2, 6.0);
+        CHECK_NEAR (fMinus100, 415.3, 6.0);
+    }
+
 void runAuditRound2Tests()
 {
     const juce::File tempBank = juce::File::getSpecialLocation (juce::File::tempDirectory)
@@ -834,6 +885,7 @@ void runAuditRound2Tests()
     testWriteSampleWav (proc);
     testSoundbankDefaultIsDocuments();
     testDrySynthStillRunsWhenNeeded (proc);
+    testTuneInCents (proc);
 
     restoreBank (proc, previousPath);
     tempBank.deleteRecursively();

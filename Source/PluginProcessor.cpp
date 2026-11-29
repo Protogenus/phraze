@@ -154,7 +154,7 @@ PhrazeAudioProcessor::PhrazeAudioProcessor()
     voiceSettings.glideMs     = apvts.getRawParameterValue ("glide")->load();
     voiceSettings.pitchSt     = apvts.getRawParameterValue ("pitch")->load();
     voiceSettings.transposeSt = apvts.getRawParameterValue ("transpose")->load();
-    voiceSettings.tuneSt      = apvts.getRawParameterValue ("tune")->load();
+    voiceSettings.tuneSt      = apvts.getRawParameterValue ("tune")->load() / 100.0f;
     voiceSettings.formant     = apvts.getRawParameterValue ("formant")->load();
     voiceSettings.mode        = (int) *apvts.getRawParameterValue ("mode");
     currentKey.store ((int) *apvts.getRawParameterValue ("key"));
@@ -211,6 +211,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhrazeAudioProcessor::create
 
     auto msText = [] (float v, int) { return String (v, v < 10.0f ? 1 : 0) + " ms"; };
     auto stText = [] (float v, int) { return String ((int) std::round (v)) + " st"; };
+    auto centsText = [] (float v, int) { return String ((int) std::round (v)) + " cents"; };
     auto pctText = [] (float v, int) { return String ((int) std::round (v)) + " %"; };
     auto dbText = [] (float v, int)
     {
@@ -314,9 +315,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhrazeAudioProcessor::create
     addFloat ("pan", "Pan", -100.0f, 100.0f, 0.0f, 1.0f,
               AudioParameterFloatAttributes()
                   .withStringFromValueFunction ([] (float v, int) { return String ((int) v); }));
-    addFloat ("tune", "Tune", -12.0f, 12.0f, 0.0f, 1.0f,
-              AudioParameterFloatAttributes().withLabel ("st")
-                  .withStringFromValueFunction (stText));
+    // Tune is in cents (-1200..+1200, 1-cent steps, i.e. +/-12
+    // semitones at cent resolution). The voice's internal
+    // setting stays in semitones (VoiceSettings::tuneSt), so
+    // both load sites below divide the parameter by 100.
+    // Preset JSON stores cents too (version 2; version-1 files
+    // are migrated x100 on load in Preset::fromVar).
+    addFloat ("tune", "Tune", -1200.0f, 1200.0f, 0.0f, 1.0f,
+              AudioParameterFloatAttributes().withLabel ("cents")
+                  .withStringFromValueFunction (centsText));
     // Filter Cutoff: skew 0.2, so the host's linear 0..1 maps
     // roughly logarithmically across 20 Hz..20 kHz (audit A2 —
     // the old range was linear, so the whole bottom half of the
@@ -355,7 +362,7 @@ void PhrazeAudioProcessor::parameterChanged (const juce::String& parameterID, fl
     else if (parameterID == "glide")     voiceSettings.glideMs = newValue;
     else if (parameterID == "pitch")     voiceSettings.pitchSt = newValue;
     else if (parameterID == "transpose") voiceSettings.transposeSt = newValue;
-    else if (parameterID == "tune")      voiceSettings.tuneSt = newValue;
+    else if (parameterID == "tune")      voiceSettings.tuneSt = newValue / 100.0f;
     else if (parameterID == "formant")   voiceSettings.formant = newValue;
     else if (parameterID == "mode")
     {

@@ -11,7 +11,7 @@ void runPresetJsonTests()
     p.mode = Phraze::Mode::Chord;
     p.sample = "samples/Ah-C3.wav";
     p.rootNote = 62;
-    p.tune = 1.5f;
+    p.tune = 50.0f; // cents (preset version 2)
     p.attackMs = 5.0f;
     p.releaseMs = 300.0f;
     p.gainDb = -3.0f;
@@ -48,7 +48,7 @@ void runPresetJsonTests()
     CHECK (q.mode == Phraze::Mode::Chord);
     CHECK (q.sample == "samples/Ah-C3.wav");
     CHECK (q.rootNote == 62);
-    CHECK_NEAR (q.tune, 1.5, 1e-6);
+    CHECK_NEAR (q.tune, 50.0, 1e-6);
     CHECK_NEAR (q.attackMs, 5.0, 1e-6);
     CHECK_NEAR (q.releaseMs, 300.0, 1e-6);
     CHECK_NEAR (q.gainDb, -3.0, 1e-6);
@@ -135,5 +135,33 @@ void runPresetJsonTests()
                                                   Phraze::Mode::Note, 0.0, 2.0);
         CHECK_NEAR (note.attackMs, 80.0, 1e-6);
         CHECK_NEAR (note.releaseMs, 500.0, 1e-6);
+    }
+
+    // Tune is cents in preset version 2. A version-1 file stored
+    // whole semitones, so its tune migrates x100 on load (+2 st
+    // still sounds +2 st). New files write version 2 and their
+    // tune round-trips unchanged.
+    {
+        Phraze::Preset oldVersion;
+        CHECK (Phraze::Preset::fromJson (
+            "{\"version\": 1, \"name\": \"Old\", \"tune\": 2.0}", oldVersion));
+        CHECK_NEAR (oldVersion.tune, 200.0, 1e-6);
+
+        Phraze::Preset noVersion;
+        CHECK (Phraze::Preset::fromJson (
+            "{\"name\": \"NoVer\", \"tune\": -1.0}", noVersion));
+        CHECK_NEAR (noVersion.tune, -100.0, 1e-6); // no version field = version 1
+
+        Phraze::Preset newVersion;
+        CHECK (Phraze::Preset::fromJson (
+            "{\"version\": 2, \"name\": \"New\", \"tune\": 200.0}", newVersion));
+        CHECK_NEAR (newVersion.tune, 200.0, 1e-6);
+
+        Phraze::Preset written;
+        written.tune = 50.0f;
+        CHECK (written.toJson().contains ("\"version\": 2"));
+        Phraze::Preset readBack;
+        CHECK (Phraze::Preset::fromJson (written.toJson(), readBack));
+        CHECK_NEAR (readBack.tune, 50.0, 1e-6);
     }
 }

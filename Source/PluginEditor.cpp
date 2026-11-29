@@ -827,8 +827,10 @@ juce::String PhrazeAudioProcessorEditor::formatParamValue (const juce::String& p
 {
     const float v = *processor.apvts.getRawParameterValue (paramId);
 
-    if (paramId == "pitch" || paramId == "transpose" || paramId == "tune")
+    if (paramId == "pitch" || paramId == "transpose")
         return juce::String ((int) std::round (v)) + " st";
+    if (paramId == "tune")
+        return juce::String ((int) std::round (v)) + " cents";
     if (paramId == "glide" || paramId == "attack" || paramId == "release")
         return juce::String (v, v < 10.0f ? 1 : 0) + " ms";
     if (paramId == "formant")
