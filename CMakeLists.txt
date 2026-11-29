@@ -145,6 +145,7 @@ add_executable (PhrazeTests
     Tests/test_pitch_detector.cpp
     Tests/test_audit_round2.cpp
     Tests/test_pack_preset_save.cpp
+    Tests/test_shift_quality_diag.cpp
     Tests/test_harness.h
 )
 
