@@ -95,6 +95,12 @@ namespace
         }
         juce::WavAudioFormat wav;
         auto* stream = new juce::FileOutputStream (file);
+        // createWriterFor does NOT check whether the stream
+        // opened: a file Windows refuses to create (e.g. "*"
+        // in the name) still yields a non-null writer whose
+        // writes go nowhere, and the failure only surfaces
+        // downstream. Fail loudly here instead.
+        CHECK (! stream->failedToOpen());
         std::unique_ptr<juce::AudioFormatWriter> writer (
             wav.createWriterFor (stream, sampleRate, 2, 24, {}, 0));
         CHECK (writer != nullptr);
@@ -694,11 +700,18 @@ namespace
 
     // D24: a source name that is all illegal characters falls
     // back to "Sample" instead of writing a file called ".wav".
-    // ("!" is legal everywhere, so "!!!.wav" would not trigger
-    // the fallback — "*" is stripped by createLegalFileName.)
+    // The fixture must strip to empty under createLegalFileName
+    // ("#@,;:<>*^|?\/") yet still be a file Windows can create:
+    // "*" is stripped but is illegal in a Windows filename, so
+    // "***.wav" can never exist on Windows — beginImport failed
+    // there because the file was never written (CI runs
+    // 46217587622 + 46217937461). "#@,;^" are all stripped and
+    // all legal on Windows, so this exercises the fallback on
+    // every platform. ("!" is legal everywhere, so "!!!.wav"
+    // would not trigger the fallback.)
     void testEmptyLegalNameFallback (PhrazeAudioProcessor& proc)
     {
-        const auto weird = proc.getSoundbank().getSamplesFolder().getChildFile ("***.wav");
+        const auto weird = proc.getSoundbank().getSamplesFolder().getChildFile ("#@,;^.wav");
         writeSineWav (weird, 440.0);
         const auto result = proc.beginImport (weird);
         CHECK (result.ok);
