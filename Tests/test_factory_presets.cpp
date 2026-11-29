@@ -354,6 +354,7 @@ static void checkFactoryPackOnDisk()
         CHECK (index >= 0);
         proc.prepareToPlay (44100.0, 512);
         proc.loadPresetAtIndex (index);
+        CHECK (proc.waitForSampleLoad());
         CHECK (proc.getActiveSample() != nullptr);
         // Hold the note and render ~0.7 s, tracking the loudest block.
         // Some shipped samples start with leading silence (the first

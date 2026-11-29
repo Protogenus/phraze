@@ -12,7 +12,7 @@ TrimView::TrimView (PhrazeAudioProcessor& proc,
 
     // Default selection: the first 2 s after the first sample
     // above -40 dBFS (SPEC.md §5.1.1).
-    startSec = SampleImporter::findFirstAboveThreshold (loadResult.buffer,
+    startSec = SampleImporter::findFirstAboveThreshold (*loadResult.buffer,
                                                         loadResult.sourceSampleRate);
     endSec = juce::jmin (fileLengthSec, startSec + 2.0);
     SampleImporter::clampSelection (fileLengthSec, currentMode, startSec, endSec);
@@ -21,7 +21,7 @@ TrimView::TrimView (PhrazeAudioProcessor& proc,
     peakColumns = 1024;
     peakMin.assign ((size_t) peakColumns, 0.0f);
     peakMax.assign ((size_t) peakColumns, 0.0f);
-    const auto& buffer = loadResult.buffer;
+    const auto& buffer = *loadResult.buffer;
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
     for (int col = 0; col < peakColumns; ++col)

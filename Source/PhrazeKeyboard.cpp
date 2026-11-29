@@ -5,11 +5,23 @@ PhrazeKeyboard::PhrazeKeyboard()
     setWantsKeyboardFocus (false);
 }
 
-void PhrazeKeyboard::setActiveNotes (const std::set<int>& notes)
+PhrazeKeyboard::~PhrazeKeyboard()
 {
-    if (notes != activeNotes)
+    // A note held on the keyboard when it is destroyed (editor
+    // closed mid-hold) must be released, or the voice plays on
+    // with no note-off ever arriving.
+    if (heldNote >= 0)
     {
-        activeNotes = notes;
+        noteOff (heldNote);
+        heldNote = -1;
+    }
+}
+
+void PhrazeKeyboard::setActiveNotes (const std::array<std::uint64_t, 2>& mask)
+{
+    if (mask != activeNotesMask)
+    {
+        activeNotesMask = mask;
         repaint();
     }
 }
@@ -165,7 +177,7 @@ void PhrazeKeyboard::paint (juce::Graphics& g)
             fill = greyed;
         }
 
-        if (activeNotes.count (note) > 0)
+        if (isNoteActive (note))
             fill = triggered;
 
         g.setColour (fill);
@@ -191,7 +203,7 @@ void PhrazeKeyboard::paint (juce::Graphics& g)
             fill = blackGreyed;
         }
 
-        if (activeNotes.count (note) > 0)
+        if (isNoteActive (note))
             fill = triggered;
 
         g.setColour (fill);

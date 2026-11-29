@@ -7,6 +7,8 @@ PresetManager::PresetManager (SoundbankManager& bank)
 
 void PresetManager::rescan()
 {
+    ++version;
+
     juce::File previousFile;
     if (currentIndex >= 0 && currentIndex < (int) entries.size())
         previousFile = entries[(size_t) currentIndex].file;
@@ -90,10 +92,25 @@ juce::File PresetManager::savePreset (const Phraze::Preset& preset, bool overwri
             file = e->file;
     }
 
+    // Never overwrite a pack preset in place: a factory or
+    // expansion preset lives in expansions/<pack>/, and saving
+    // over it (a trim drag, a lazy-slice save, a knob tweak)
+    // would rewrite the pack itself. Redirect the save to the
+    // user's own presets/ folder as a new file instead, leaving
+    // the pack intact. The caller re-selects the returned file,
+    // so the edited preset is the one that stays current.
+    if (file != juce::File() && file.isAChildOf (soundbank.getExpansionsFolder()))
+        file = juce::File();
+
     if (file == juce::File())
     {
-        const juce::String fileName = soundbank.uniquePresetFileName (
-            juce::File::createLegalFileName (preset.name) + ".json");
+        // createLegalFileName can return empty when the name is
+        // all characters it strips (e.g. "!!!") — fall back to
+        // "Preset" instead of writing a file called ".json".
+        juce::String legalName = juce::File::createLegalFileName (preset.name);
+        if (legalName.isEmpty())
+            legalName = "Preset";
+        const juce::String fileName = soundbank.uniquePresetFileName (legalName + ".json");
         file = soundbank.getPresetsFolder().getChildFile (fileName);
     }
 
@@ -115,7 +132,10 @@ bool PresetManager::deletePresetAtIndex (int index)
     if (index < 0 || index >= (int) entries.size())
         return false;
 
-    if (! entries[(size_t) index].file.deleteFile())
+    // Move to the Trash, not a permanent delete: a preset file
+    // can be shared by a pack or restored by the user, and
+    // deleteFile() gave no way back.
+    if (! entries[(size_t) index].file.moveToTrash())
         return false;
 
     rescan();

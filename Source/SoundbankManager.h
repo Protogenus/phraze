@@ -56,7 +56,7 @@ public:
     // Write a trimmed sample buffer as a 24-bit WAV into samples/.
     // Returns the file, or an empty File on failure.
     juce::File writeSampleWav (const juce::String& fileName,
-                               const juce::AudioBuffer<float>& buffer,
+                               const std::shared_ptr<const juce::AudioBuffer<float>>& buffer,
                                double sampleRate);
 
     // Write a preset JSON file. `file` must be inside the soundbank.

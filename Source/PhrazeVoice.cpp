@@ -2,6 +2,28 @@
 #include "signalsmith-stretch.h"
 #include <limits>
 
+// 4-point Catmull-Rom interpolation (audit C15): the voice
+// resamples the source to the host rate, and linear
+// interpolation has no anti-aliasing — a resampled sine at a
+// non-integer ratio shows imaging sidebands ~-30 dB.
+// Catmull-Rom uses the neighbours on both sides and pushes the
+// imaging down ~-50 dB, at the cost of two extra reads per
+// sample. `index` is the sample at or below the position,
+// `frac` the fractional part, `lastIndex` the last valid
+// sample index (both neighbours are clamped to the buffer).
+float PhrazeVoice::catmullRomSample (const float* data, int index, int lastIndex, float frac) noexcept
+{
+    const int i0 = juce::jmax (0, index - 1);
+    const int i2 = juce::jmin (index + 1, lastIndex);
+    const int i3 = juce::jmin (index + 2, lastIndex);
+    const float y0 = data[i0];
+    const float y1 = data[index];
+    const float y2 = data[i2];
+    const float y3 = data[i3];
+    return y1 + 0.5f * frac * (y2 - y0 + frac * (2.0f * y0 - 5.0f * y1 + 4.0f * y2 - y3
+        + frac * (3.0f * (y1 - y2) + y3 - y0)));
+}
+
 // The pitch shifter (Signalsmith Stretch, vendored in
 // third_party/signalsmith). Pimpl so the vendored headers are
 // only parsed here, not by every file that includes the voice.
@@ -347,11 +369,42 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
     noteTrimStartSamples = noteStart;
     noteEndSamples = sliceEnd;
 
+    // Glide (audit C17): the previous shift is tracked at
+    // processor level. The exchange atomically reads the last
+    // shift and stores this note's target, so two notes
+    // starting in the same block chain correctly, and the value
+    // is reset on a sound swap (no stale glide).
     const double target = getTargetShift();
-    if (settings.glideMs.load() > 0.0f && hasLastShift)
-        currentShift = lastShift;
+    if (settings.glideMs.load() > 0.0f && settings.hasLastShift.load())
+        currentShift = settings.lastShift.exchange (target);
     else
+    {
         currentShift = target;
+        settings.lastShift.store (target);
+        settings.hasLastShift.store (true);
+    }
+
+    // Steal crossfade (audit C16): if JUCE stole this voice
+    // for the new note, the old note was cut dead in the
+    // previous block. Crossfade from its last output sample
+    // over 3 ms instead of starting from a discontinuity. The
+    // steal only counts if it happened in the immediately
+    // preceding block — a voice that has sat idle since a
+    // panic stop (All Sound Off) has a stale last output, and
+    // crossfading from it would add a blip, not remove one.
+    if (wasStolen && blocksSinceStop <= 1)
+    {
+        stealCrossfadeTotal = stealCrossfadeRemaining
+            = juce::jmax (1, (int) (0.003 * hostSampleRate));
+        stealFromL = lastOutputL;
+        stealFromR = lastOutputR;
+    }
+    else
+    {
+        stealCrossfadeRemaining = 0;
+    }
+    wasStolen = false;
+    blocksSinceStop = 0;
 
     // Prime the shifter so its first output aligns with the trim
     // start (no latency gap on note-on). outputSeek consumes the
@@ -375,6 +428,12 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
     }
     const int numChannels = currentSound->sample->getNumChannels();
     const int lastIndex = currentSound->sample->getNumSamples() - 1;
+    const int chR = numChannels > 1 ? 1 : 0;
+    // Read pointers hoisted out of the loop (audit B8), and
+    // Catmull-Rom interpolation (audit C15) in place of the
+    // linear interpolation, which had no anti-aliasing.
+    const float* srcL = currentSound->sample->getReadPointer (0);
+    const float* srcR = currentSound->sample->getReadPointer (chR);
     double pos = (double) noteTrimStartSamples;
     for (int i = 0; i < seekLen; ++i)
     {
@@ -382,12 +441,8 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
         {
             const int index = (int) pos;
             const float frac = (float) (pos - (double) index);
-            const int index2 = juce::jmin (index + 1, lastIndex);
-            seekL[(size_t) i] = currentSound->sample->getSample (0, index) * (1.0f - frac)
-                               + currentSound->sample->getSample (0, index2) * frac;
-            const int ch = numChannels > 1 ? 1 : 0;
-            seekR[(size_t) i] = currentSound->sample->getSample (ch, index) * (1.0f - frac)
-                               + currentSound->sample->getSample (ch, index2) * frac;
+            seekL[(size_t) i] = catmullRomSample (srcL, index, lastIndex, frac);
+            seekR[(size_t) i] = catmullRomSample (srcR, index, lastIndex, frac);
             pos += naturalRatio;
         }
         else
@@ -401,6 +456,11 @@ void PhrazeVoice::startNote (int midiNoteNumber, float newVelocity,
     sourcePosition = pos;
 
     updateAdsr();
+    // Reset the formant filter state per note (audit B9): the
+    // filters are stateful, and a new note starting with the
+    // previous note's filter state smears the attack.
+    formantL.reset();
+    formantR.reset();
     adsr.noteOn();
 }
 
@@ -409,10 +469,11 @@ void PhrazeVoice::finishVoice()
     currentSound = nullptr;
     noteIsOn = false;
     playheadFraction.store (-1.0f);
-    // lastShift is deliberately NOT cleared here: Glide is a
-    // portamento, and the next note slides from the shift this
-    // voice last played at. With Glide at 0 (the default) the
-    // stored shift is ignored, so there is no smear.
+    // The processor-level lastShift is deliberately NOT cleared
+    // here: Glide is a portamento, and the next note slides from
+    // the shift this voice last played at. With Glide at 0 (the
+    // default) the stored shift is ignored, so there is no
+    // smear. (It is reset on a sound swap, in setActiveSound.)
     clearCurrentNote();
     adsr.reset();
 }
@@ -426,15 +487,52 @@ void PhrazeVoice::stopNote (float /*velocity*/, bool allowTailOff)
     }
     else
     {
+        // Instant stop (a JUCE voice steal, or All Sound Off).
+        // If the voice was sounding, the new note that steals
+        // it crossfades from the last output sample (audit
+        // C16) — record the steal here; startNote consumes it.
+        // blocksSinceStop is reset so the steal only counts if
+        // the new note starts in the immediately following
+        // block (a panic stop followed by a much later note
+        // must not crossfade from a stale value).
+        if (currentSound != nullptr)
+        {
+            wasStolen = true;
+            blocksSinceStop = 0;
+        }
         finishVoice();
     }
+}
+
+void PhrazeVoice::startQuickRelease()
+{
+    if (currentSound == nullptr)
+        return;
+    // Fast 4 ms release for the Chop/Chord choke (audit A3).
+    // updateAdsr() refreshes the cached ADSR values from the
+    // live knobs first; the release is then shortened to 4 ms
+    // and lastRelease updated, so updateAdsr() restores the
+    // real release on the next startNote instead of thinking
+    // it is already set. The voice fades out and finishes
+    // itself when the envelope ends.
+    updateAdsr();
+    lastRelease = 0.004f;
+    adsr.setParameters (juce::ADSR::Parameters (lastAttack, lastDecay, lastSustain, lastRelease));
+    noteIsOn = false;
+    adsr.noteOff();
 }
 
 void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
                                    int startSample, int numSamples)
 {
     if (currentSound == nullptr || currentSound->sample == nullptr)
+    {
+        // Idle: count the blocks since the voice stopped, so
+        // startNote can tell a fresh steal (previous block)
+        // from a stale one (audit C16).
+        ++blocksSinceStop;
         return;
+    }
 
     updateAdsr();
 
@@ -449,6 +547,11 @@ void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
     const double modeMaxSamples = Phraze::modeMaxSeconds (mode) * hostSampleRate;
     const double glideMs = (double) settings.glideMs.load();
     const double glideSamples = glideMs * hostSampleRate / 1000.0;
+    // The target shift is computed once per block (audit B6):
+    // it only changes when the note, pitch, transpose or tune
+    // changes, and the old code called getTargetShift() (3
+    // atomic loads) once per shifter chunk.
+    const double targetShift = getTargetShift();
 
     const auto& buffer = *currentSound->sample;
     const int numChannels = buffer.getNumChannels();
@@ -505,8 +608,8 @@ void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
         if (remainingOutputs <= 0)
         {
             // One-shot: the trim or the mode's time is up.
-            lastShift = currentShift;
-            hasLastShift = true;
+            settings.lastShift.store (currentShift);
+            settings.hasLastShift.store (true);
             finishVoice();
             return;
         }
@@ -523,11 +626,10 @@ void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
         // host's block size. The shifter applies the shift at
         // its spectrum boundaries, so a glide moves in ~40 ms
         // steps — fine for this knob (default 0, off).
-        const double target = getTargetShift();
         if (glideMs <= 0.0)
-            currentShift = target;
+            currentShift = targetShift;
         else
-            currentShift = target - (target - currentShift) * std::exp (-(double) chunk / glideSamples);
+            currentShift = targetShift - (targetShift - currentShift) * std::exp (-(double) chunk / glideSamples);
         shifter->setShift (currentShift);
 
         // Feed the shifter the next chunk of source at the
@@ -544,18 +646,19 @@ void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
         // if the trim actually extends. Only the end of the file
         // is zero-fed (to flush the shifter's tail), and the trim
         // cannot extend past it.
+        // Read pointers are hoisted out of the loop (audit B8)
+        // and the resampling is Catmull-Rom (audit C15), not
+        // linear — linear interpolation has no anti-aliasing.
+        const float* srcL = buffer.getReadPointer (0);
+        const float* srcR = buffer.getReadPointer (numChannels > 1 ? 1 : 0);
         for (int i = 0; i < chunk; ++i)
         {
             if (sourcePosition < totalSamples)
             {
                 const int index = (int) sourcePosition;
                 const float frac = (float) (sourcePosition - (double) index);
-                const int index2 = juce::jmin (index + 1, lastIndex);
-                inL[(size_t) i] = buffer.getSample (0, index) * (1.0f - frac)
-                                 + buffer.getSample (0, index2) * frac;
-                const int ch = numChannels > 1 ? 1 : 0;
-                inR[(size_t) i] = buffer.getSample (ch, index) * (1.0f - frac)
-                                 + buffer.getSample (ch, index2) * frac;
+                inL[(size_t) i] = catmullRomSample (srcL, index, lastIndex, frac);
+                inR[(size_t) i] = catmullRomSample (srcR, index, lastIndex, frac);
                 sourcePosition += naturalRatio;
             }
             else
@@ -577,29 +680,47 @@ void PhrazeVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
                 ? (float) juce::jlimit (0.0, 1.0, remainingToEnd / endFadeSamples) : 1.0f;
             const float gain = env * velocity * endFade;
 
+            float final0 = 0.0f, final1 = 0.0f;
             if (outputBuffer.getNumChannels() > 0)
             {
-                const float out0 = formantEnabled
+                final0 = formantEnabled
                     ? formantL.processSample (outL[(size_t) i] * gain, 0)
                     : outL[(size_t) i] * gain;
-                outputBuffer.addSample (0, startSample + produced + i, out0);
             }
-
             if (outputBuffer.getNumChannels() > 1)
             {
-                const float out1 = formantEnabled
+                final1 = formantEnabled
                     ? formantR.processSample (outR[(size_t) i] * gain, 1)
                     : outR[(size_t) i] * gain;
-                outputBuffer.addSample (1, startSample + produced + i, out1);
             }
+
+            // Steal crossfade (audit C16): the stolen note was
+            // cut dead; blend from its last output sample over
+            // the first 3 ms of this note instead of starting
+            // from a discontinuity.
+            if (stealCrossfadeRemaining > 0)
+            {
+                const float t = 1.0f - (float) stealCrossfadeRemaining / (float) stealCrossfadeTotal;
+                final0 = final0 * t + stealFromL * (1.0f - t);
+                final1 = final1 * t + stealFromR * (1.0f - t);
+                --stealCrossfadeRemaining;
+            }
+
+            if (outputBuffer.getNumChannels() > 0)
+                outputBuffer.addSample (0, startSample + produced + i, final0);
+            if (outputBuffer.getNumChannels() > 1)
+                outputBuffer.addSample (1, startSample + produced + i, final1);
+
+            lastOutputL = final0;
+            lastOutputR = final1;
         }
 
         produced += chunk;
         samplesPlayed += chunk;
     }
 
-    lastShift = currentShift;
-    hasLastShift = true;
+    settings.lastShift.store (currentShift);
+    settings.hasLastShift.store (true);
 
     // Playback position for the editor's waveform display, as a
     // fraction of the FULL sample (the waveform shows the whole

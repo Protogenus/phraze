@@ -67,6 +67,7 @@ private:
     void saveCurrentPreset();
     void deleteCurrentPreset();
     void updateReadouts();
+    void setReadoutIfChanged (juce::Label& label, const juce::String& paramId, juce::String& cached);
     juce::String formatParamValue (const juce::String& paramId) const;
 
     // A square button that draws a vector icon (floppy, trash, gear,
@@ -219,5 +220,20 @@ private:
     int lastMode = -1;
     int lastSlicesEnabled = -1;
     bool lastHasSample = false;
-    std::set<int> lastActiveNotes;
+    // Active notes as a 128-bit mask (audit B12): comparing
+    // masks is allocation-free, unlike the old std::set.
+    std::array<std::uint64_t, 2> lastActiveNotes {};
+    // Cached readout texts (audit B12): a label is only
+    // re-set when its text actually changed. Order matches
+    // updateReadouts: transpose, formant, pitch, glide,
+    // attack, release, dry, voice, reverb, reverbMix,
+    // reverbSize, delayMix, delayFeedback.
+    std::array<juce::String, 13> lastReadoutTexts;
+    // Library refresh throttle (audit B11): the sample-file
+    // scan is disk I/O, so it runs at most once a second, and
+    // the preset-entries signature is rebuilt only when the
+    // preset list version changes.
+    int lastLibraryPresetVersion = -1;
+    juce::Time lastSampleScanTime;
+    juce::String lastLibrarySignatureBase;
 };

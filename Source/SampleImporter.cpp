@@ -131,9 +131,14 @@ juce::AudioBuffer<float> SampleImporter::extractRegion (const juce::AudioBuffer<
                                                         double sampleRate,
                                                         double startSec, double endSec)
 {
-    const int startSample = (int) std::llround (startSec * sampleRate);
-    const int endSample   = (int) std::llround (endSec * sampleRate);
-    const int numSamples  = juce::jmax (1, endSample - startSample);
+    // Clamp to the buffer: an unclamped start/end could read
+    // past the end (or before the start) of the sample. A
+    // degenerate region (end <= start after clamping) yields an
+    // empty buffer rather than a negative-size one.
+    const int numBufferSamples = buffer.getNumSamples();
+    const int startSample = juce::jlimit (0, numBufferSamples, (int) std::llround (startSec * sampleRate));
+    const int endSample   = juce::jlimit (0, numBufferSamples, (int) std::llround (endSec * sampleRate));
+    const int numSamples  = juce::jmax (0, endSample - startSample);
 
     juce::AudioBuffer<float> region (buffer.getNumChannels(), numSamples);
     for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
@@ -199,7 +204,7 @@ SampleImporter::LoadResult SampleImporter::loadFile (const juce::File& file)
     juce::AudioBuffer<float> buffer ((int) reader->numChannels,
                                      (int) reader->lengthInSamples);
     reader->read (&buffer, 0, (int) reader->lengthInSamples, 0, true, true);
-    result.buffer = std::move (buffer);
+    result.buffer = std::make_shared<const juce::AudioBuffer<float>> (std::move (buffer));
 
     const int fromName = parseRootNoteFromFilename (file.getFileName());
     if (fromName >= 0)

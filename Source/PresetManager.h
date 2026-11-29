@@ -29,6 +29,11 @@ public:
     const std::vector<Entry>& getEntries() const { return entries; }
     int getNumPresets() const { return (int) entries.size(); }
 
+    // List version (audit B11): bumped on every rescan, so the
+    // editor can tell the preset list changed without rebuilding
+    // a signature from the entries on every timer tick.
+    int getVersion() const { return version; }
+
     int getCurrentIndex() const { return currentIndex; }
     const Entry* getCurrentEntry() const;
     juce::String getCurrentName() const;
@@ -64,4 +69,5 @@ private:
     SoundbankManager& soundbank;
     std::vector<Entry> entries;
     int currentIndex = -1;
+    int version = 0; // bumped on every rescan (see getVersion)
 };

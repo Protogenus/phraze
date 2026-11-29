@@ -21,6 +21,7 @@ void runDetuneDiagTests();
 void runFontDiagTests();
 void runModulationDiagTests();
 void runPitchDetectorTests();
+void runAuditRound2Tests();
 
 int main()
 {
@@ -42,6 +43,7 @@ int main()
     runFontDiagTests();
     runModulationDiagTests();
     runPitchDetectorTests();
+    runAuditRound2Tests();
 
     const int failures = phrazeTestFailures();
     if (failures == 0)

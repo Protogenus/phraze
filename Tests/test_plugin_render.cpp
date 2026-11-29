@@ -107,6 +107,7 @@ void runPluginRenderTests()
     preset.delayMix = 0.0f;   // delay return off
     preset.formant = 0.0f;    // formant filter bypassed
     proc.applyPreset (preset);
+    CHECK (proc.waitForSampleLoad());
 
     CHECK (proc.hasSample());
     CHECK (proc.getCurrentKey() == 7);
@@ -194,7 +195,7 @@ void runPluginRenderTests()
             sine.setSample (0, i, s);
             sine.setSample (1, i, s);
         }
-        proc.startPreview (sine, 44100.0, 0.0, 1.0, 60);
+        proc.startPreview (std::make_shared<const juce::AudioBuffer<float>> (sine), 44100.0, 0.0, 1.0, 60);
         // Render the full 1 s selection (86 blocks of 512) and
         // record the last block with audible audio.
         int lastAudibleBlock = -1;
@@ -333,6 +334,7 @@ void runPluginRenderTests()
         p2.reverbDb = -60.0f;
         p2.delayMix = 0.0f;
         proc.applyPreset (p2);
+        CHECK (proc.waitForSampleLoad());
         auto paramValue = [&proc] (const char* id)
         {
             auto* param = proc.apvts.getParameter (id);
@@ -392,7 +394,7 @@ void runPluginRenderTests()
             sine.setSample (0, i, s);
             sine.setSample (1, i, s);
         }
-        proc.startPreview (sine, 44100.0, 0.0, 1.0, 48); // root C2
+        proc.startPreview (std::make_shared<const juce::AudioBuffer<float>> (sine), 44100.0, 0.0, 1.0, 48); // root C2
         juce::AudioBuffer<float> out (2, 22016); // 43 blocks of 512 (~0.5 s)
         out.clear();
         for (int b = 0; b < 43; ++b)
@@ -513,6 +515,7 @@ void runPluginRenderTests()
         proc2.getSoundbank().ensureLayout();
         proc2.prepareToPlay (44100.0, 512);
         proc2.setStateInformation (state.getData(), (int) state.getSize());
+        CHECK (proc2.waitForSampleLoad());
 
         CHECK (proc2.hasSample()); // the embedded sample loaded
         auto paramValue2 = [&proc2] (const char* id)
@@ -565,6 +568,7 @@ void runPluginRenderTests()
             proc3.getSoundbank().ensureLayout();
             proc3.prepareToPlay (44100.0, 512);
             proc3.setStateInformation (doctored.getData(), (int) doctored.getSize());
+            CHECK (proc3.waitForSampleLoad());
             CHECK (proc3.apvts.getParameter ("melodyOn") == nullptr); // parameter is gone
             CHECK (proc3.hasSample());
             juce::AudioBuffer<float> buffer (2, 512);
@@ -635,6 +639,7 @@ void runPluginRenderTests()
         revPreset.delayMix = 0.0f; // delay return off
         revPreset.formant = 0.0f;
         proc.applyPreset (revPreset);
+        CHECK (proc.waitForSampleLoad());
         CHECK_NEAR (revPreset.reverbDb, -12.0, 1e-6);
 
         // Flush any leftover reverb from the earlier sections.

@@ -4,6 +4,7 @@
 #include "Preset.h"
 #include "ScaleLock.h"
 #include "PhrazeVoice.h"
+#include "PhrazeSettings.h"
 #include "SoundbankManager.h"
 #include "PresetManager.h"
 #include "SampleImporter.h"
@@ -180,19 +181,39 @@ public:
     // Active notes (vocal zone + chord tones), as a lock-free
     // snapshot for the editor's keyboard highlighting.
     std::set<int> getActiveNotesSnapshot() const;
+    // The same snapshot as a 128-bit mask (audit B12): the
+    // editor compares masks every timer tick instead of
+    // building a std::set (which allocated on every tick).
+    std::array<std::uint64_t, 2> getActiveNotesBitmask() const;
 
     // Trim-view play preview (through the plugin's own output).
     // The mode is passed in so the preview voice's time cap
     // matches the TrimView mode — otherwise a Chord (4 s) or Note
     // (10 s) selection would be cut off at the Chop cap (2 s).
-    void startPreview (const juce::AudioBuffer<float>& buffer, double sampleRate,
+    // The buffer is shared (audit B14), not copied.
+    void startPreview (const std::shared_ptr<const juce::AudioBuffer<float>>& buffer,
+                       double sampleRate,
                        double startSec, double endSec, int rootNote,
                        Phraze::Mode mode = Phraze::Mode::Chop);
     void stopPreview();
 
     // Inject MIDI from the GUI keyboard (the editor's piano keys).
-    // The messages are merged into the next processBlock.
+    // The messages are merged into the next processBlock through
+    // a lock-free queue (audit A1): the old CriticalSection +
+    // MidiBuffer was taken on the audio thread.
     void injectMidi (const juce::MidiMessage& message);
+
+    // Master limiter gain (1.0 = transparent). Test hook: the
+    // limiter is designed to sit at 1.0 for any normal-level
+    // render (audit A4).
+    float getLimiterGain() const { return limiterGain; }
+
+    // Test hooks for the off-thread sample load (audit B13).
+    // waitForSampleLoad pumps the AsyncUpdater (the tests run
+    // no message loop) and returns false on timeout.
+    bool isSampleLoading() const { return sampleLoading.load(); }
+    void setSampleLoadTestDelayMs (int ms) { sampleLoadTestDelayMs.store (ms); }
+    bool waitForSampleLoad (int timeoutMs = 10000);
 
     // MIDI Learn.
     void setMidiLearnArmed (bool armed);
@@ -207,13 +228,14 @@ public:
     void processMidiLearnQueue();
 
     // Properties file (per-machine settings: soundbank path, MIDI
-    // learn bindings, last preset).
-    juce::PropertiesFile* getProperties() { return properties.get(); }
+    // learn bindings, last preset). Shared process-wide via
+    // PhrazeSettings (audit D21) — every instance reads and
+    // writes the same file, under a process lock.
+    juce::PropertiesFile* getProperties() { return PhrazeSettings::get(); }
 
 private:
-    static std::unique_ptr<juce::PropertiesFile> createPropertiesFile();
     //======================================================================
-    std::vector<int> chordTonesFor (int midiNote) const;
+    int chordTonesFor (int midiNote, int* outTones) const;
     void handleMidi (const juce::MidiBuffer& midi, juce::MidiBuffer& synthMidi);
     void handleController (const juce::MidiMessage& message);
     void setActiveSound (std::shared_ptr<const juce::AudioBuffer<float>> buffer,
@@ -242,8 +264,28 @@ private:
     // ~20 ms time constant; the read is fractionally interpolated.
     double smoothedDelaySamples = 0.0;
     bool delayWasActive = false;
-    juce::dsp::IIR::Filter<float> masterLowpass; // one filter, per-channel state inside
-    float lastCutoffHz = -1.0f;
+    // Master lowpass, one IIR filter per channel sharing one
+    // coefficients object (audit A2 fix, 2026-11-28):
+    // juce::dsp::IIR::Filter is MONO-only — its process() asserts
+    // a single channel and only touches channel 0 — so passing
+    // it a stereo block silently left the right channel
+    // unfiltered (a 1 kHz sine at a 1 kHz cutoff read 0.866
+    // instead of 0.707: sqrt((0.5 + 1)/2)). ProcessorDuplicator
+    // gives each channel its own filter state on the same
+    // coefficients.
+    juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>,
+                                   juce::dsp::IIR::Coefficients<float>> masterLowpass;
+    float lastCutoffHz = -1.0f; // cutoff the installed coefficients were built for
+    // Smoothed cutoff (audit A2): the installed coefficients
+    // follow this, not the raw parameter, so a cutoff sweep
+    // does not zipper. Bypassed at the top of the range.
+    float smoothedCutoffHz = 20000.0f;
+    bool lowpassBypassed = true;
+
+    // Conservative master limiter (audit A4): 1.0 while the
+    // output stays below the threshold; reduced only when a
+    // block would otherwise exceed it.
+    float limiterGain = 1.0f;
 
     // Reused render buffers (allocated once, resized as needed).
     juce::AudioBuffer<float> voiceBuffer, dryBuffer, reverbBuffer, previewBuffer;
@@ -263,11 +305,24 @@ private:
     std::atomic<double> bpm { 120.0 };
 
     // MIDI from the GUI keyboard, merged into the next block.
-    juce::MidiBuffer guiMidiBuffer;
-    juce::CriticalSection guiMidiLock;
+    // Lock-free (audit A1): a fixed 256-slot queue + AbstractFifo.
+    // The GUI keyboard can only produce a few messages per block
+    // (note on/off); a full queue drops the oldest message's
+    // neighbour — the user just presses the key again.
+    static constexpr int guiMidiQueueSize = 256;
+    juce::AbstractFifo guiMidiFifo { guiMidiQueueSize };
+    std::array<juce::MidiMessage, guiMidiQueueSize> guiMidiQueue;
+
+    // Reused synth MIDI buffer (audit A1): processBlock used to
+    // allocate a fresh MidiBuffer every block.
+    juce::MidiBuffer synthMidiBuffer;
 
     // Chord tracking: root note -> the chord tones it triggered.
-    std::map<int, std::vector<int>> activeChords;
+    // Fixed-size (audit A1): a triad is at most 2 extra tones,
+    // so the old std::map<int, std::vector<int>> allocated on
+    // every chord note-on and note-off.
+    std::array<std::array<int, 2>, 128> activeChordTones {};
+    std::array<uint8_t, 128> activeChordToneCounts {};
 
     // Active notes as per-note reference counts (audio thread
     // writes, message thread reads for the keyboard highlight).
@@ -322,8 +377,8 @@ private:
         ~PreviewPlayer();
         void setSampleRate (double newRate);
         // Message thread: enqueue a start/stop command.
-        void start (const juce::AudioBuffer<float>& buffer, double sampleRate,
-                    double startSec, double endSec, int rootNote,
+        void start (const std::shared_ptr<const juce::AudioBuffer<float>>& buffer,
+                    double sampleRate, double startSec, double endSec, int rootNote,
                     Phraze::Mode mode = Phraze::Mode::Chop);
         void stop();
         // Message thread: delete sounds the audio thread retired.
@@ -412,6 +467,77 @@ private:
     std::atomic<std::uint64_t> sliceGeneration { 0 };
     std::atomic<bool> lazySlicing { false };
     std::atomic<int> lazySliceTestDelayMs { 0 };
+
+    // Background sample loading (audit B13). Preset switches
+    // and state restores used to decode the sample
+    // synchronously on the host/message thread (up to 60 s of
+    // audio) while suspendProcessing muted the output. The
+    // decode now runs on this thread; the result is applied
+    // back on the message thread via the same AsyncUpdater the
+    // lazy slicer uses (handleAsyncUpdate drains both). A
+    // generation counter makes stale results harmless:
+    // switching presets bumps the generation, and a result
+    // whose generation is no longer current is discarded.
+    struct SampleLoadThread : public juce::Thread
+    {
+        explicit SampleLoadThread (PhrazeAudioProcessor& ownerRef);
+        // A load job: either a file (preset select, library
+        // sample) or the embedded WAV from a DAW state. Only
+        // one job is kept: a new request replaces a still-
+        // pending one (its result would be stale anyway).
+        struct Job
+        {
+            bool hasJob = false;
+            bool fromEmbedded = false;
+            juce::File file;
+            std::shared_ptr<const juce::MemoryBlock> wavBytes;
+            juce::String storedHash;
+            int rootNote = 60;
+            bool rootFromFile = false; // library sample: use the detected root
+            double trimStartSec = 0.0, trimEndSec = 0.0;
+            std::vector<std::pair<double, double>> slices;
+            bool slicesEnabled = true;
+            juce::String presetName; // embedded state only
+            std::uint64_t generation = 0;
+            enum class Kind { Preset, Library, Embedded };
+            Kind kind = Kind::Preset;
+        };
+        void startJob (Job job);
+        struct Result
+        {
+            bool ready = false;
+            bool ok = false;
+            juce::String error;
+            std::shared_ptr<const juce::AudioBuffer<float>> buffer;
+            double sampleRate = 44100.0;
+            double lengthSec = 0.0;
+            int rootNote = 60;
+            double trimStartSec = 0.0, trimEndSec = 0.0;
+            std::vector<std::pair<double, double>> slices;
+            bool slicesEnabled = true;
+            juce::String presetName;
+            juce::String sampleFileName; // library kind: status text
+            std::uint64_t generation = 0;
+            Job::Kind kind = Job::Kind::Preset;
+        };
+        // Message thread: take a finished result, if any.
+        Result takeResult();
+        void run() override;
+    private:
+        PhrazeAudioProcessor& owner;
+        juce::CriticalSection jobLock;
+        Job job;
+        juce::CriticalSection resultLock;
+        Result result;
+    };
+    SampleLoadThread sampleLoadThread;
+    std::atomic<std::uint64_t> sampleLoadGeneration { 0 };
+    std::atomic<bool> sampleLoading { false };
+    std::atomic<int> sampleLoadTestDelayMs { 0 };
+    // Message thread: queue a sample load for a preset (the
+    // parameters are already applied by applyPreset; the sample
+    // swaps in when the decode finishes).
+    void requestSampleLoad (const juce::File& file, const Phraze::Preset& preset);
     // Message thread, called at the end of applyPreset's
     // successful sample load: start a background detection when
     // the loaded preset is enabled and has no slices yet.
@@ -446,7 +572,6 @@ private:
     // the DAW state round-trips them with the embedded sample).
     std::vector<std::pair<double, double>> activeSlicesSec;
 
-    std::unique_ptr<juce::PropertiesFile> properties;
     SoundbankManager soundbank;
     PresetManager presets;
 

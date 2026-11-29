@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "PhrazeSettings.h"
 
 // Design grid (1536x1024, UI-SPEC.md). All bounds are in this
 // grid and scaled to the window by design().
@@ -378,7 +379,10 @@ void PhrazeAudioProcessorEditor::updateFonts()
                          &delayMixValueLabel, &delayFeedbackValueLabel })
         label->setFont (scaledDisplayFont (14));
     for (auto* label : { &dryValueLabel, &voiceValueLabel, &reverbValueLabel })
-        label->setFont (juce::Font ("DejaVu Sans", juce::jmax (9.0f, 14.0f * uiScale()), juce::Font::plain));
+        // The FontOptions constructor is the non-deprecated path
+        // in JUCE 9 (the name/height constructor is deprecated).
+        label->setFont (juce::Font (juce::FontOptions (juce::jmax (9.0f, 14.0f * uiScale()))
+                                        .withName ("DejaVu Sans")));
     statusLabel.setFont (scaledFont (14));
     voicesLabel.setFont (scaledFont (14));
 }
@@ -666,12 +670,14 @@ void PhrazeAudioProcessorEditor::timerCallback()
     // text happen on the message thread in processMidiLearnQueue.
     processor.processMidiLearnQueue();
 
-    // Active notes -> keyboard illumination.
-    const auto notes = processor.getActiveNotesSnapshot();
-    if (notes != lastActiveNotes)
+    // Active notes -> keyboard illumination. Compared as a
+    // 128-bit mask (audit B12): the old std::set allocated on
+    // every timer tick just to compare.
+    const auto notesMask = processor.getActiveNotesBitmask();
+    if (notesMask != lastActiveNotes)
     {
-        lastActiveNotes = notes;
-        keyboard.setActiveNotes (notes);
+        lastActiveNotes = notesMask;
+        keyboard.setActiveNotes (notesMask);
     }
 
     // Key / Scale -> keyboard scale lock.
@@ -753,19 +759,32 @@ void PhrazeAudioProcessorEditor::timerCallback()
 
     midiLearnButton.setToggleState (processor.isMidiLearnArmed(), juce::dontSendNotification);
 
-    // The library list, only when it changed: sample files,
-    // preset entries (pack + name), and which preset is current
-    // (so the selected preset row follows arrow/menu loads).
-    const auto files = processor.getSoundbank().listSampleFiles();
-    juce::String signature = juce::String (files.size()) + "|"
-                           + (selectedSampleFile == juce::File() ? juce::String()
-                                                                 : selectedSampleFile.getFileName());
-    for (const auto& f : files)
-        signature += f.getFileName();
-    signature += "|";
-    for (const auto& e : processor.getPresets().getEntries())
-        signature += e.pack + "/" + e.name + ";";
-    signature += "|" + juce::String (processor.getPresets().getCurrentIndex());
+    // The library list, only when it changed (audit B11). The
+    // sample-file scan is disk I/O, so it runs at most once a
+    // second; the preset-entries signature is rebuilt only when
+    // the preset list version changes (a save, delete, import
+    // or rescan). The current index is checked every tick, so
+    // the selected row follows a preset load at once.
+    const int presetVersion = processor.getPresets().getVersion();
+    const auto now = juce::Time::getCurrentTime();
+    if (presetVersion != lastLibraryPresetVersion
+        || now > lastSampleScanTime + juce::RelativeTime::seconds (1.0))
+    {
+        lastLibraryPresetVersion = presetVersion;
+        lastSampleScanTime = now;
+        const auto files = processor.getSoundbank().listSampleFiles();
+        juce::String base = juce::String (files.size()) + "|"
+                          + (selectedSampleFile == juce::File() ? juce::String()
+                                                                : selectedSampleFile.getFileName());
+        for (const auto& f : files)
+            base += f.getFileName();
+        base += "|";
+        for (const auto& e : processor.getPresets().getEntries())
+            base += e.pack + "/" + e.name + ";";
+        lastLibrarySignatureBase = base;
+    }
+    const juce::String signature = lastLibrarySignatureBase
+        + "|" + juce::String (processor.getPresets().getCurrentIndex());
     if (signature != lastLibrarySignature)
     {
         lastLibrarySignature = signature;
@@ -775,19 +794,33 @@ void PhrazeAudioProcessorEditor::timerCallback()
 
 void PhrazeAudioProcessorEditor::updateReadouts()
 {
-    transposeValueLabel.setText (formatParamValue ("transpose"), juce::dontSendNotification);
-    formantValueLabel.setText (formatParamValue ("formant"), juce::dontSendNotification);
-    pitchValueLabel.setText (formatParamValue ("pitch"), juce::dontSendNotification);
-    glideValueLabel.setText (formatParamValue ("glide"), juce::dontSendNotification);
-    attackValueLabel.setText (formatParamValue ("attack"), juce::dontSendNotification);
-    releaseValueLabel.setText (formatParamValue ("release"), juce::dontSendNotification);
-    dryValueLabel.setText (formatParamValue ("dryLevel"), juce::dontSendNotification);
-    voiceValueLabel.setText (formatParamValue ("voiceLevel"), juce::dontSendNotification);
-    reverbValueLabel.setText (formatParamValue ("reverbLevel"), juce::dontSendNotification);
-    reverbMixValueLabel.setText (formatParamValue ("reverbMix"), juce::dontSendNotification);
-    reverbSizeValueLabel.setText (formatParamValue ("reverbSize"), juce::dontSendNotification);
-    delayMixValueLabel.setText (formatParamValue ("delayMix"), juce::dontSendNotification);
-    delayFeedbackValueLabel.setText (formatParamValue ("delayFeedback"), juce::dontSendNotification);
+    // Only update a readout when its text changed (audit B12):
+    // the old code called setText 13 times every 33 ms, which
+    // repaints the label each time even when nothing changed.
+    setReadoutIfChanged (transposeValueLabel, "transpose", lastReadoutTexts[0]);
+    setReadoutIfChanged (formantValueLabel, "formant", lastReadoutTexts[1]);
+    setReadoutIfChanged (pitchValueLabel, "pitch", lastReadoutTexts[2]);
+    setReadoutIfChanged (glideValueLabel, "glide", lastReadoutTexts[3]);
+    setReadoutIfChanged (attackValueLabel, "attack", lastReadoutTexts[4]);
+    setReadoutIfChanged (releaseValueLabel, "release", lastReadoutTexts[5]);
+    setReadoutIfChanged (dryValueLabel, "dryLevel", lastReadoutTexts[6]);
+    setReadoutIfChanged (voiceValueLabel, "voiceLevel", lastReadoutTexts[7]);
+    setReadoutIfChanged (reverbValueLabel, "reverbLevel", lastReadoutTexts[8]);
+    setReadoutIfChanged (reverbMixValueLabel, "reverbMix", lastReadoutTexts[9]);
+    setReadoutIfChanged (reverbSizeValueLabel, "reverbSize", lastReadoutTexts[10]);
+    setReadoutIfChanged (delayMixValueLabel, "delayMix", lastReadoutTexts[11]);
+    setReadoutIfChanged (delayFeedbackValueLabel, "delayFeedback", lastReadoutTexts[12]);
+}
+
+void PhrazeAudioProcessorEditor::setReadoutIfChanged (juce::Label& label, const juce::String& paramId,
+                                                      juce::String& cached)
+{
+    const juce::String text = formatParamValue (paramId);
+    if (text != cached)
+    {
+        cached = text;
+        label.setText (text, juce::dontSendNotification);
+    }
 }
 
 juce::String PhrazeAudioProcessorEditor::formatParamValue (const juce::String& paramId) const
@@ -1050,12 +1083,35 @@ void PhrazeAudioProcessorEditor::removePresetAtIndex (int index)
 
 void PhrazeAudioProcessorEditor::removeSampleFile (const juce::File& file)
 {
+    // How many presets reference this sample (by resolved full
+    // path, not by filename — "a.wav" must not match "ba.wav").
+    // The user is told before removing, and the file goes to the
+    // Trash rather than being permanently deleted.
+    int referencingPresets = 0;
+    for (const auto& entry : processor.getPresets().getEntries())
+    {
+        Phraze::Preset preset;
+        if (! Phraze::Preset::fromJson (entry.file.loadFileAsString(), preset))
+            continue;
+        if (preset.sample.isEmpty())
+            continue;
+        if (processor.getSoundbank().resolveSample (preset.sample, entry.file) == file)
+            ++referencingPresets;
+    }
+
+    juce::String message = "Remove \"" + file.getFileName()
+                         + "\" from the Vocal Library? The file will be moved to the Trash.";
+    if (referencingPresets > 0)
+        message += " " + juce::String (referencingPresets)
+                 + (referencingPresets == 1 ? " preset uses" : " presets use")
+                 + " this sample and will no longer find it.";
+
     juce::Component::SafePointer<PhrazeAudioProcessorEditor> safeThis (this);
     juce::AlertWindow::showAsync (
         juce::MessageBoxOptions()
             .withIconType (juce::MessageBoxIconType::QuestionIcon)
             .withTitle ("Remove sample?")
-            .withMessage ("Remove \"" + file.getFileName() + "\" from the Vocal Library? The file will be deleted from the soundbank. Presets using it will no longer find their sample.")
+            .withMessage (message)
             .withButton ("Remove", 1)
             .withButton ("Cancel", 0),
         [safeThis, file] (int result)
@@ -1066,14 +1122,22 @@ void PhrazeAudioProcessorEditor::removeSampleFile (const juce::File& file)
             if (safeThis->selectedSampleFile == file)
                 safeThis->selectedSampleFile = juce::File();
 
-            if (safeThis->processor.getCurrentPreset().sample.endsWith (file.getFileName()))
+            // Full-path comparison: the current preset's sample
+            // is a relative path ("samples/a.wav"), and a plain
+            // endsWith on the filename would also match
+            // "samples/ba.wav" when removing "a.wav".
+            const auto* currentEntry = safeThis->processor.getPresets().getCurrentEntry();
+            const juce::File currentSample = safeThis->processor.getSoundbank().resolveSample (
+                safeThis->processor.getCurrentPreset().sample,
+                currentEntry != nullptr ? currentEntry->file : juce::File());
+            if (currentSample == file)
             {
                 auto preset = safeThis->processor.getCurrentPreset();
                 preset.sample = "";
                 safeThis->processor.applyPreset (preset);
             }
 
-            file.deleteFile();
+            file.moveToTrash();
             safeThis->processor.getPresets().rescan();
             safeThis->refreshLibraryList();
         });
@@ -1086,7 +1150,7 @@ void PhrazeAudioProcessorEditor::startImport (const juce::File& file)
 {
     if (! SampleImporter::isSupportedAudioFile (file))
     {
-        processor.setStatusMessage ("Unsupported file type. Import WAV, AIFF or FLAC.");
+        processor.setStatusMessage ("Unsupported file type. Import WAV, AIFF, FLAC or MP3.");
         return;
     }
 
@@ -1207,8 +1271,10 @@ void PhrazeAudioProcessorEditor::locateSoundbank()
                                   // previous "dismissed" prompt, so
                                   // a future missing folder prompts
                                   // again.
-                                  if (safeThis->processor.getProperties() != nullptr)
-                                      safeThis->processor.getProperties()->removeValue ("soundbankPromptDismissed");
+                                  PhrazeSettings::write ([] (juce::PropertiesFile* props)
+                                  {
+                                      props->removeValue ("soundbankPromptDismissed");
+                                  });
                                   safeThis->processor.getPresets().rescan();
                                   safeThis->refreshLibraryList();
                                   safeThis->processor.setStatusMessage ("Soundbank: " + dir.getFullPathName());
@@ -1283,11 +1349,10 @@ void PhrazeAudioProcessorEditor::checkSoundbankState()
                     // it so this prompt does not re-appear on
                     // every editor open. Locating a soundbank
                     // later clears it.
-                    if (safeThis->processor.getProperties() != nullptr)
+                    PhrazeSettings::write ([] (juce::PropertiesFile* props)
                     {
-                        safeThis->processor.getProperties()->setValue ("soundbankPromptDismissed", "1");
-                        safeThis->processor.getProperties()->saveIfNeeded();
-                    }
+                        props->setValue ("soundbankPromptDismissed", "1");
+                    });
                 }
             });
         return;
