@@ -83,8 +83,11 @@ int PresetManager::selectPresetByFile (const juce::File& file)
     return -1;
 }
 
-juce::File PresetManager::savePreset (const Phraze::Preset& preset, bool overwriteCurrent)
+juce::File PresetManager::savePreset (const Phraze::Preset& presetIn, bool overwriteCurrent)
 {
+    // The preset is copied: a pack redirect rewrites its sample
+    // path below, and the caller's preset must never be mutated.
+    Phraze::Preset preset = presetIn;
     juce::File file;
     if (overwriteCurrent)
     {
@@ -100,7 +103,19 @@ juce::File PresetManager::savePreset (const Phraze::Preset& preset, bool overwri
     // the pack intact. The caller re-selects the returned file,
     // so the edited preset is the one that stays current.
     if (file != juce::File() && file.isAChildOf (soundbank.getExpansionsFolder()))
+    {
+        // The copy lives in the user's presets/ folder, where
+        // the pack's short sample path ("samples/X.wav") no
+        // longer resolves — the pack-folder lookup would point
+        // at the soundbank root. Rewrite it to a path relative
+        // to the soundbank root ("expansions/<pack>/samples/
+        // X.wav"), which resolves from anywhere in the bank. A
+        // sample that cannot be resolved is left as-is.
+        const juce::File resolved = soundbank.resolveSample (preset.sample, file);
+        if (resolved.existsAsFile())
+            preset.sample = resolved.getRelativePathFrom (soundbank.getSoundbankPath());
         file = juce::File();
+    }
 
     if (file == juce::File())
     {

@@ -1672,7 +1672,8 @@ void PhrazeAudioProcessor::handleAsyncUpdate()
     // Still the same preset, still enabled, still unsliced:
     // store the slices, swap the sounds so the new slices play
     // (the waveform's divider lines follow via getActiveSlices),
-    // and save the preset file, the same as the toggle path.
+    // and save the preset file when it is a user preset. A pack
+    // preset is never saved from a background job (see below).
     {
         const juce::ScopedLock lock (stateLock);
         currentPreset.slices = slicesFromPairs (result.slices);
@@ -1681,12 +1682,23 @@ void PhrazeAudioProcessor::handleAsyncUpdate()
     if (const auto* entry = presets.getCurrentEntry();
         entry != nullptr && entry->file.getFullPathName() == result.presetPath)
     {
-        Phraze::Preset toSave;
+        // A background job must never save a pack preset: the
+        // redirect in savePreset would write a copy into the
+        // user's presets/ folder for every factory preset
+        // played, and the library would fill with duplicates
+        // under the "Soundbank" pack. The slices stay in memory
+        // for this session (setActiveSound above) and are
+        // re-detected on the next select. User presets save in
+        // place, as before.
+        if (! entry->file.isAChildOf (soundbank.getExpansionsFolder()))
         {
-            const juce::ScopedLock lock (stateLock);
-            toSave = currentPreset;
+            Phraze::Preset toSave;
+            {
+                const juce::ScopedLock lock (stateLock);
+                toSave = currentPreset;
+            }
+            presets.savePreset (toSave, true);
         }
-        presets.savePreset (toSave, true);
     }
 }
 

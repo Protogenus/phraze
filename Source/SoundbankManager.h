@@ -43,6 +43,11 @@ public:
     // All sample files in samples/.
     std::vector<juce::File> listSampleFiles() const;
 
+    // All sample files in expansions/*/samples/ — the pack
+    // samples, for the last-resort filename lookup in
+    // resolveSample.
+    std::vector<juce::File> listExpansionSampleFiles() const;
+
     // Resolve a preset's relative sample path ("samples/Ah-C3.wav")
     // to an absolute file. Handles paths that already live under
     // an expansion pack's samples/ folder.
