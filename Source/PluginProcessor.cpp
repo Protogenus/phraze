@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "SliceDetector.h"
 
 //======================================================================
 // Helpers
@@ -25,6 +26,60 @@ static juce::String fnv1aHashHex (const void* data, size_t size)
 static float dbToGain (float db)
 {
     return db <= -59.9f ? 0.0f : juce::Decibels::decibelsToGain (db);
+}
+
+// Preset slices (start/end seconds) as plain pairs, for
+// setActiveSound and the DAW state.
+static std::vector<std::pair<double, double>> slicesAsPairs (
+    const std::vector<Phraze::Slice>& slices)
+{
+    std::vector<std::pair<double, double>> out;
+    for (const auto& s : slices)
+        out.emplace_back (s.startSec, s.endSec);
+    return out;
+}
+
+static std::vector<Phraze::Slice> slicesFromPairs (
+    const std::vector<std::pair<double, double>>& pairs)
+{
+    std::vector<Phraze::Slice> out;
+    for (const auto& p : pairs)
+        if (p.second > p.first)
+            out.push_back ({ p.first, p.second });
+    return out;
+}
+
+// Slices as a JSON string ("[[0.0,0.42],[0.42,0.91]]") for the
+// DAW state property (a plain string is safe in the XML state).
+static juce::String slicesToJson (const std::vector<std::pair<double, double>>& slices)
+{
+    juce::Array<juce::var> arr;
+    for (const auto& p : slices)
+    {
+        juce::Array<juce::var> pair;
+        pair.add (p.first);
+        pair.add (p.second);
+        arr.add (juce::var (pair));
+    }
+    return juce::JSON::toString (juce::var (arr), false);
+}
+
+static std::vector<std::pair<double, double>> slicesFromJson (const juce::String& json)
+{
+    std::vector<std::pair<double, double>> out;
+    const juce::var parsed = juce::JSON::parse (json);
+    if (! parsed.isArray())
+        return out;
+    for (const auto& item : *parsed.getArray())
+    {
+        if (! item.isArray() || item.getArray()->size() < 2)
+            continue;
+        const double s = (double) (*item.getArray())[0];
+        const double e = (double) (*item.getArray())[1];
+        if (e > s)
+            out.emplace_back (s, e);
+    }
+    return out;
 }
 
 static const juce::StringArray& reverbTypeNames()
@@ -83,7 +138,8 @@ PhrazeAudioProcessor::PhrazeAudioProcessor()
       apvts (*this, nullptr, "Parameters", createParameterLayout()),
       properties (createPropertiesFile()),
       soundbank (properties.get()),
-      presets (soundbank)
+      presets (soundbank),
+      lazySliceThread (*this)
 {
     // 32 voices per synth: a Chord-mode triad is 3 notes per
     // key, and Note mode is fully polyphonic, so dense playing
@@ -131,10 +187,21 @@ PhrazeAudioProcessor::PhrazeAudioProcessor()
 
     soundbank.ensureLayout();
     presets.rescan();
+
+    // Lazy-slice worker: sits idle in wait() until a preset
+    // selection queues a detection job.
+    lazySliceThread.startThread();
 }
 
 PhrazeAudioProcessor::~PhrazeAudioProcessor()
 {
+    // Stop the lazy-slice worker first: it only touches its own
+    // job/result slots and triggerAsyncUpdate, but it must not
+    // run while the processor (or the AsyncUpdater base) is being
+    // destroyed.
+    lazySliceThread.signalThreadShouldExit();
+    lazySliceThread.notify();
+    lazySliceThread.waitForThreadToExit (2000);
     preview.stop();
 }
 
@@ -929,7 +996,8 @@ double PhrazeAudioProcessor::getPlaybackFraction() const
 
 void PhrazeAudioProcessor::setActiveSound (std::shared_ptr<const juce::AudioBuffer<float>> buffer,
                                            double sampleRate, int rootNote,
-                                           double trimStartSec, double trimEndSec)
+                                           double trimStartSec, double trimEndSec,
+                                           const std::vector<std::pair<double, double>>& slicesSec)
 {
     // Record the effective trim (clamped to the buffer, the same
     // clamping PhrazeSound applies) and the sample, under the
@@ -946,6 +1014,7 @@ void PhrazeAudioProcessor::setActiveSound (std::shared_ptr<const juce::AudioBuff
         activeTrimEndSec = trimEndSec > 0.0 ? juce::jlimit (0.0, lengthSec, trimEndSec) : lengthSec;
         if (activeTrimEndSec <= activeTrimStartSec)
             activeTrimEndSec = lengthSec;
+        activeSlicesSec = slicesSec;
     }
 
     // Stop the audio callback while the sounds are swapped, so no
@@ -963,8 +1032,8 @@ void PhrazeAudioProcessor::setActiveSound (std::shared_ptr<const juce::AudioBuff
 
     if (buffer != nullptr && buffer->getNumSamples() > 0)
     {
-        voiceSynth.addSound (new PhrazeSound (buffer, sampleRate, rootNote, trimStartSec, trimEndSec));
-        drySynth.addSound (new PhrazeSound (buffer, sampleRate, rootNote, trimStartSec, trimEndSec));
+        voiceSynth.addSound (new PhrazeSound (buffer, sampleRate, rootNote, trimStartSec, trimEndSec, slicesSec));
+        drySynth.addSound (new PhrazeSound (buffer, sampleRate, rootNote, trimStartSec, trimEndSec, slicesSec));
     }
 
     suspendProcessing (false);
@@ -1019,6 +1088,230 @@ double PhrazeAudioProcessor::getTrimEndSec() const
 {
     const juce::ScopedLock lock (stateLock);
     return activeTrimEndSec;
+}
+
+void PhrazeAudioProcessor::setSlicesEnabled (bool enabled)
+{
+    // Snapshot the live sample/trim first (detection below runs
+    // outside the lock: it scans up to 10 s of audio).
+    std::shared_ptr<const juce::AudioBuffer<float>> buffer;
+    double rate = 44100.0, t0 = 0.0, t1 = 0.0;
+    int root = 60;
+    std::vector<std::pair<double, double>> slices;
+    {
+        const juce::ScopedLock lock (stateLock);
+        buffer = activeSample;
+        rate = activeSampleRate;
+        t0 = activeTrimStartSec;
+        t1 = activeTrimEndSec;
+        root = voiceSettings.rootNote.load();
+        slices = slicesAsPairs (currentPreset.slices);
+    }
+
+    if (enabled && slices.empty() && buffer != nullptr && buffer->getNumSamples() > 0)
+    {
+        // Never sliced: detect on the current trim now, and keep
+        // the result in the preset so it saves with it.
+        slices = SliceDetector::detectSlices (*buffer, rate, t0, t1);
+        const juce::ScopedLock lock (stateLock);
+        currentPreset.slices = slicesFromPairs (slices);
+    }
+    if (! enabled)
+        slices.clear();
+
+    {
+        const juce::ScopedLock lock (stateLock);
+        currentPreset.slicesEnabled = enabled;
+    }
+
+    // Swap the sounds (stops playing notes, like setActiveSound
+    // always does): the voices read the new slices at note-on.
+    setActiveSound (buffer, rate, root, t0, t1, slices);
+}
+
+bool PhrazeAudioProcessor::getSlicesEnabled() const
+{
+    const juce::ScopedLock lock (stateLock);
+    return currentPreset.slicesEnabled;
+}
+
+std::vector<std::pair<double, double>> PhrazeAudioProcessor::getActiveSlices() const
+{
+    const juce::ScopedLock lock (stateLock);
+    return activeSlicesSec;
+}
+
+//======================================================================
+// Lazy auto-slicing on preset select (SPEC.md §5.1.1).
+
+PhrazeAudioProcessor::LazySliceThread::LazySliceThread (PhrazeAudioProcessor& ownerRef)
+    : juce::Thread ("PHRAZE lazy slice"), owner (ownerRef)
+{
+}
+
+void PhrazeAudioProcessor::LazySliceThread::startJob (
+    std::shared_ptr<const juce::AudioBuffer<float>> buffer, double rate,
+    double startSec, double endSec, std::uint64_t generation,
+    const juce::String& presetPath)
+{
+    const juce::ScopedLock lock (jobLock);
+    jobBuffer = buffer;
+    jobRate = rate;
+    jobStartSec = startSec;
+    jobEndSec = endSec;
+    jobGeneration = generation;
+    jobPresetPath = presetPath;
+    hasJob = true;
+    notify();
+}
+
+PhrazeAudioProcessor::LazySliceThread::Result PhrazeAudioProcessor::LazySliceThread::takeResult()
+{
+    const juce::ScopedLock lock (resultLock);
+    Result taken = result;
+    result.ready = false;
+    return taken;
+}
+
+void PhrazeAudioProcessor::LazySliceThread::run()
+{
+    while (! threadShouldExit())
+    {
+        wait (-1);
+        if (threadShouldExit())
+            break;
+
+        std::shared_ptr<const juce::AudioBuffer<float>> buffer;
+        double rate = 44100.0, t0 = 0.0, t1 = 0.0;
+        std::uint64_t generation = 0;
+        juce::String presetPath;
+        {
+            const juce::ScopedLock lock (jobLock);
+            if (! hasJob)
+                continue;
+            buffer = jobBuffer;
+            rate = jobRate;
+            t0 = jobStartSec;
+            t1 = jobEndSec;
+            generation = jobGeneration;
+            presetPath = jobPresetPath;
+            hasJob = false;
+        }
+
+        // Test hook only: slow the worker down so a test can
+        // select a second preset mid-detection and prove the
+        // stale result is discarded. 0 in production.
+        if (const int delayMs = owner.lazySliceTestDelayMs.load())
+            sleep (delayMs);
+        if (threadShouldExit())
+            break;
+
+        // Pure function over the snapshot buffer: safe here.
+        const auto slices = SliceDetector::detectSlices (*buffer, rate, t0, t1);
+        {
+            const juce::ScopedLock lock (resultLock);
+            result = { generation, presetPath, slices, true };
+        }
+        owner.triggerAsyncUpdate();
+    }
+}
+
+void PhrazeAudioProcessor::maybeStartLazySlice()
+{
+    // Called at the end of applyPreset's successful sample load
+    // (message thread). Only for presets that are enabled and
+    // have no slices yet. Presets with slices are untouched;
+    // imports are already sliced synchronously in finishImport,
+    // so they never reach this with empty slices.
+    std::shared_ptr<const juce::AudioBuffer<float>> buffer;
+    double rate = 44100.0, t0 = 0.0, t1 = 0.0;
+    juce::String presetPath;
+    bool enabled = false, empty = true;
+    {
+        const juce::ScopedLock lock (stateLock);
+        buffer = activeSample;
+        rate = activeSampleRate;
+        t0 = activeTrimStartSec;
+        t1 = activeTrimEndSec;
+        presetPath = currentPresetFilePath;
+        enabled = currentPreset.slicesEnabled;
+        empty = currentPreset.slices.empty();
+    }
+    if (! enabled || ! empty || buffer == nullptr || buffer->getNumSamples() <= 0)
+        return;
+
+    const auto generation = ++sliceGeneration;
+    lazySlicing = true;
+    setStatusMessage ("Slicing...");
+    lazySliceThread.startJob (buffer, rate, t0, t1, generation, presetPath);
+}
+
+void PhrazeAudioProcessor::handleAsyncUpdate()
+{
+    // Message thread: a background detection finished.
+    const auto result = lazySliceThread.takeResult();
+    if (! result.ready)
+        return;
+
+    // This result belongs to the latest job only when its
+    // generation is still current; a newer job means a newer
+    // result is on its way, so leave the flag alone. When it is
+    // current, this job is done — clear the "Slicing..."
+    // indicator now, even if the checks below discard the
+    // result (the user may have flipped slicing off, or filled
+    // the slices with the toggle, while it was running).
+    const bool current = (result.generation == sliceGeneration.load());
+    if (current)
+    {
+        lazySlicing = false;
+        setStatusMessage ("Ready");
+    }
+
+    // Staleness checks, all read under the lock: the user may
+    // have selected another preset (different file), flipped
+    // slicing off, or filled the slices another way (the Slices
+    // toggle detects synchronously) while this job was running.
+    // A stale result is discarded — never applied to the wrong
+    // preset and never saved into the wrong preset file.
+    juce::String presetPath;
+    bool slicesEnabled = false, slicesEmpty = true;
+    std::shared_ptr<const juce::AudioBuffer<float>> buffer;
+    double rate = 44100.0, t0 = 0.0, t1 = 0.0;
+    int root = 60;
+    {
+        const juce::ScopedLock lock (stateLock);
+        presetPath = currentPresetFilePath;
+        slicesEnabled = currentPreset.slicesEnabled;
+        slicesEmpty = currentPreset.slices.empty();
+        buffer = activeSample;
+        rate = activeSampleRate;
+        t0 = activeTrimStartSec;
+        t1 = activeTrimEndSec;
+        root = voiceSettings.rootNote.load();
+    }
+    if (! current || presetPath != result.presetPath || ! slicesEnabled || ! slicesEmpty
+        || buffer == nullptr || buffer->getNumSamples() <= 0)
+        return;
+
+    // Still the same preset, still enabled, still unsliced:
+    // store the slices, swap the sounds so the new slices play
+    // (the waveform's divider lines follow via getActiveSlices),
+    // and save the preset file, the same as the toggle path.
+    {
+        const juce::ScopedLock lock (stateLock);
+        currentPreset.slices = slicesFromPairs (result.slices);
+    }
+    setActiveSound (buffer, rate, root, t0, t1, result.slices);
+    if (const auto* entry = presets.getCurrentEntry();
+        entry != nullptr && entry->file.getFullPathName() == result.presetPath)
+    {
+        Phraze::Preset toSave;
+        {
+            const juce::ScopedLock lock (stateLock);
+            toSave = currentPreset;
+        }
+        presets.savePreset (toSave, true);
+    }
 }
 
 //======================================================================
@@ -1096,8 +1389,14 @@ void PhrazeAudioProcessor::applyPreset (const Phraze::Preset& preset)
                 const double trimEnd = preset.trimEndSec > 0.0 ? preset.trimEndSec : load.lengthSec;
                 auto buffer = std::make_shared<const juce::AudioBuffer<float>> (std::move (load.buffer));
                 setActiveSound (buffer, load.sourceSampleRate, preset.rootNote,
-                                preset.trimStartSec, trimEnd);
+                                preset.trimStartSec, trimEnd,
+                                preset.slicesEnabled ? slicesAsPairs (preset.slices)
+                                                     : std::vector<std::pair<double, double>> {});
                 setStatusMessage ("Ready");
+                // Presets that have no slices yet are sliced
+                // lazily on a background thread (no-op when the
+                // preset already has slices, or slicing is off).
+                maybeStartLazySlice();
                 return;
             }
 
@@ -1186,6 +1485,17 @@ void PhrazeAudioProcessor::loadLibrarySample (const juce::File& file)
         const juce::ScopedLock lock (stateLock);
         currentPreset.sample = "samples/" + file.getFileName();
         currentPreset.rootNote = rootNote;
+        // A raw library sample plays as one sample (no preset,
+        // no slices): clear any slices the previous preset had,
+        // or saveCurrentPreset would store them with this sample.
+        currentPreset.slices.clear();
+        // Invalidate any lazy-slice job still running for the
+        // previous preset: its result must not be applied to
+        // this sample (the preset path no longer changes here,
+        // so the generation is the only guard). No job is
+        // outstanding for the raw sample itself.
+        ++sliceGeneration;
+        lazySlicing = false;
     }
     setStatusMessage ("Loaded " + file.getFileName());
 }
@@ -1247,6 +1557,15 @@ bool PhrazeAudioProcessor::finishImport (double trimStartSec, double trimEndSec,
         presetName, "samples/" + sampleName, pendingImport.rootNote,
         mode, start, storedEnd);
 
+    // Auto-slice the trim region on import (SPEC.md §5.1.1):
+    // onset detection on the region the user will play, equal
+    // divisions when too few onsets are found. One slice per key
+    // from the root note up, Voxana-style.
+    preset.slices = slicesFromPairs (
+        SliceDetector::detectSlices (pendingImport.buffer,
+                                     pendingImport.sourceSampleRate, start, end));
+    preset.slicesEnabled = true;
+
     const juce::File presetFile = presets.savePreset (preset, false);
     if (presetFile == juce::File())
     {
@@ -1287,6 +1606,8 @@ void PhrazeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     double sampleRate = 44100.0;
     double trimStartSec = 0.0, trimEndSec = 0.0;
     juce::String presetFile, presetName;
+    std::vector<std::pair<double, double>> slices;
+    bool slicesEnabled = true;
     {
         const juce::ScopedLock lock (stateLock);
         sample = activeSample;
@@ -1295,12 +1616,20 @@ void PhrazeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         trimEndSec = activeTrimEndSec;
         presetFile = currentPresetFilePath;
         presetName = currentPreset.name;
+        slices = activeSlicesSec;
+        slicesEnabled = currentPreset.slicesEnabled;
     }
 
     auto state = apvts.copyState();
     if (presetFile.isNotEmpty())
         state.setProperty ("presetFile", presetFile, nullptr);
     state.setProperty ("presetName", presetName, nullptr);
+    // The slices actually playing (with the embedded sample, so
+    // the project stays self-contained even if the preset file
+    // is gone or was edited since).
+    if (! slices.empty())
+        state.setProperty ("slicesJson", slicesToJson (slices), nullptr);
+    state.setProperty ("slicesEnabled", slicesEnabled, nullptr);
 
     if (sample != nullptr && sample->getNumSamples() > 0)
     {
@@ -1405,12 +1734,29 @@ void PhrazeAudioProcessor::setStateInformation (const void* data, int sizeInByte
                     const int rootNote = (int) state.getProperty ("sampleRootNote", 60);
                     const double trimStart = (double) state.getProperty ("sampleTrimStartSec", 0.0);
                     const double trimEnd = (double) state.getProperty ("sampleTrimEndSec", 0.0);
-                    setActiveSound (buffer, reader->sampleRate, rootNote, trimStart, trimEnd);
+                    // Slices: the state's own copy wins (it is the
+                    // project as saved); without one, keep the
+                    // slices the preset load above applied.
+                    std::vector<std::pair<double, double>> slices;
+                    const juce::String slicesJson = state.getProperty ("slicesJson", "").toString();
+                    if (slicesJson.isNotEmpty())
+                        slices = slicesFromJson (slicesJson);
+                    else
+                    {
+                        const juce::ScopedLock lock (stateLock);
+                        slices = activeSlicesSec;
+                    }
+                    const bool slicesEnabled = (bool) state.getProperty ("slicesEnabled", true);
+                    if (! slicesEnabled)
+                        slices.clear();
+                    setActiveSound (buffer, reader->sampleRate, rootNote, trimStart, trimEnd, slices);
                     {
                         const juce::ScopedLock lock (stateLock);
                         currentPreset.rootNote = rootNote;
                         currentPreset.trimStartSec = trimStart;
                         currentPreset.trimEndSec = trimEnd;
+                        currentPreset.slices = slicesFromPairs (slices);
+                        currentPreset.slicesEnabled = slicesEnabled;
                         if (presetName.isNotEmpty())
                             currentPreset.name = presetName;
                     }

@@ -125,13 +125,22 @@ dropdowns are kept — they are functional controls — in a slim
 strip above the waveform.
 
 - Panel Header: small purple diamond + WAVEFORM (18 pt).
-- Top Controls Row (2 dropdowns, slim strip):
+- Top Controls Row (2 dropdowns + Slices toggle, slim strip):
   - Left: Label Scale Lock above dropdown showing
     Chromatic (▼).
-  - Right: Label Key above dropdown showing just the note name,
+  - Middle: Label Key above dropdown showing just the note name,
     e.g. C (▼). (The old "C-1 - B-1" text read like a range and hid
     what the Key is; it now shows the note name only, so the two
     dropdowns read as one thing, e.g. "Major" + "G" = G Major.)
+  - Right: a small "Slices" toggle button at the right end of
+    the strip (auto-slicing, SPEC.md §5.1.1). On by default
+    after import; off plays the whole trim as a single sample
+    on every key. Disabled when no sample is loaded. It follows
+    the loaded preset (the timer syncs its state). Selecting a
+    sliceless preset slices it automatically on a background
+    thread (lazy slicing, SPEC.md §5.1.1); the status bar shows
+    "Slicing..." until it finishes, then the slice dividers
+    appear on the waveform.
   - When Scale Lock is Chromatic the Key dropdown is greyed out
     (disabled), because the Key has no audible effect in
     Chromatic mode. It is enabled for Major and Minor.
@@ -151,6 +160,11 @@ strip above the waveform.
     The region is clamped to the current mode's max (Chop 2 s,
     Chord 4 s, Note 10 s, minimum 0.1 s) and to the file.
     Releasing a drag saves the preset with the new trim.
+  - Slice dividers (auto-slicing, SPEC.md §5.1.1): thin violet
+    lines at each slice start after the first (the first is the
+    trim start, which already has a handle), inside the trim
+    region. Hidden when slicing is off or the preset has no
+    slices.
   - A white playback position line moves across the waveform
     while a note is playing (a fraction of the full sample, so
     it moves inside the trim region); hidden when nothing is
@@ -274,7 +288,9 @@ strip above the waveform.
     keys light up purple when triggered, and the mapped vocal
     range shows a subtle purple tint.
 - Status Bar (bottom strip):
-  - Left: Glowing purple indicator dot + Ready
+  - Left: Glowing purple indicator dot + Ready (shows
+    "Slicing..." while a lazy slice detection runs on the
+    selected preset, SPEC.md §5.1.1)
   - Centre: MIDI Learn button
   - Right: Voices: 32
 

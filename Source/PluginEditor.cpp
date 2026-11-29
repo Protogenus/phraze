@@ -121,6 +121,17 @@ PhrazeAudioProcessorEditor::PhrazeAudioProcessorEditor (PhrazeAudioProcessor& p)
     addAndMakeVisible (rootKeyBox);
     addAndMakeVisible (scaleLabel);
     addAndMakeVisible (scaleBox);
+    // Slices toggle in the same strip: slicing is automatic on
+    // import, this turns it off (whole trim on every key) or back
+    // on. The toggle follows preset loads via the timer, so
+    // setToggleState here only reflects the click itself.
+    slicesButton.setClickingTogglesState (true);
+    slicesButton.onClick = [this]
+    {
+        processor.setSlicesEnabled (slicesButton.getToggleState());
+        saveCurrentPreset();
+    };
+    addAndMakeVisible (slicesButton);
     addAndMakeVisible (waveformDisplay);
     // Trim handles on the waveform: dragging a handle (or the
     // region itself) moves the playable region live — the next
@@ -567,11 +578,13 @@ void PhrazeAudioProcessorEditor::resized()
     libraryViewport.setBounds (design (libraryX + 16, upperY + 48, 454, 280));
     browseButton.setBounds (design (libraryX + 16, upperY + 340, 120, 32));
 
-    // Scale Lock & Key.
-    scaleLabel.setBounds (design (waveformX + 16, upperY + 34, 300, 18));
-    scaleBox.setBounds (design (waveformX + 16, upperY + 54, 300, 36));
-    rootKeyLabel.setBounds (design (waveformX + 332, upperY + 34, 300, 18));
-    rootKeyBox.setBounds (design (waveformX + 332, upperY + 54, 300, 36));
+    // Scale Lock & Key, plus the Slices toggle at the right end
+    // of the strip.
+    scaleLabel.setBounds (design (waveformX + 16, upperY + 34, 260, 18));
+    scaleBox.setBounds (design (waveformX + 16, upperY + 54, 260, 36));
+    rootKeyLabel.setBounds (design (waveformX + 292, upperY + 34, 254, 18));
+    rootKeyBox.setBounds (design (waveformX + 292, upperY + 54, 254, 36));
+    slicesButton.setBounds (design (waveformX + 562, upperY + 54, 84, 36));
     waveformDisplay.setBounds (design (waveformX + 16, upperY + 108, 630, 264));
 
     // Transpose / Formant.
@@ -702,12 +715,25 @@ void PhrazeAudioProcessorEditor::timerCallback()
 
     // Waveform: the active sample (setSample is a no-op when the
     // sample has not changed), the mode the trim clamps against,
-    // the trim region, and the playback position. All repaint
-    // only on a real change.
+    // the trim region, the slice dividers, and the playback
+    // position. All repaint only on a real change.
     waveformDisplay.setSample (processor.getActiveSample(), processor.getActiveSampleRate());
     waveformDisplay.setMode ((Phraze::Mode) mode);
     waveformDisplay.setTrim (processor.getTrimStartSec(), processor.getTrimEndSec());
+    waveformDisplay.setSlices (processor.getActiveSlices());
     waveformDisplay.setPlaybackFraction (processor.getPlaybackFraction());
+
+    // Slices toggle: follows the preset (and the sample — no
+    // sample, no slicing to toggle).
+    const bool hasSample = processor.hasSample();
+    const int slicesEnabled = processor.getSlicesEnabled() ? 1 : 0;
+    if (slicesEnabled != lastSlicesEnabled || hasSample != lastHasSample)
+    {
+        lastSlicesEnabled = slicesEnabled;
+        lastHasSample = hasSample;
+        slicesButton.setToggleState (slicesEnabled == 1, juce::dontSendNotification);
+        slicesButton.setEnabled (hasSample);
+    }
 
     updateReadouts();
 

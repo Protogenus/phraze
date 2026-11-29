@@ -50,6 +50,13 @@ public:
     // Set by the editor timer.
     void setMode (Phraze::Mode newMode);
 
+    // Auto-slices, as (start, end) seconds in the file. A no-op
+    // when unchanged, so the editor timer can call it every tick.
+    // The divider lines are drawn at each slice start after the
+    // first (the first is the trim start, which already has a
+    // handle).
+    void setSlices (const std::vector<std::pair<double, double>>& slicesSec);
+
     // Playback position as a fraction of the FULL sample
     // (0.0-1.0), or -1 if nothing is playing. Repaints when it
     // changes.
@@ -83,6 +90,8 @@ private:
     // the sample length, never stored as 0 here).
     double trimStartSec = 0.0;
     double trimEndSec = 0.0;
+    // Auto-slices, as (start, end) seconds in the file.
+    std::vector<std::pair<double, double>> slicesSec;
     int draggingHandle = 0; // -1 start, +1 end, 0 none
     // Move-drag: pressing inside the region (away from the
     // handles) drags the whole region. The offset (in seconds)
